@@ -4,7 +4,7 @@
 # Base Ubuntu 24.04 épinglée, alignée sur l'AppImage officielle OrcaSlicer
 # v2.5.3 Ubuntu 24.04 x86_64 (extraite sans FUSE pour fonctionner en conteneur).
 # ==============================================================================
-FROM ubuntu:24.04
+FROM ubuntu:26.04
 
 ENV DEBIAN_FRONTEND=noninteractive \
     TZ=Europe/Paris \
