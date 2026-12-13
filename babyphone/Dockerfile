@@ -4,7 +4,7 @@
 # Version Python/Alpine épinglée volontairement (jamais `:latest`) pour garantir
 # la reproductibilité des builds.
 # ==============================================================================
-FROM python:3.12.8-alpine3.21
+FROM python:3.14.1-alpine3.21
 
 # ffmpeg (libmp3lame + aac natif pour Safari/iOS), tini pour le PID 1 et tzdata.
 RUN apk add --no-cache \
