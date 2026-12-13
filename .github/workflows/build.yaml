@@ -57,8 +57,12 @@ jobs:
               chosen = ALL
           else:
               out = subprocess.check_output(["git", "diff", "--name-only", before, cur], text=True)
-              changed = {line.split("/", 1)[0] for line in out.splitlines() if "/" in line}
-              chosen = [a for a in ALL if a in changed]
+              lines = out.splitlines()
+              if ".github/workflows/build.yaml" in lines:
+                  chosen = ALL
+              else:
+                  changed = {line.split("/", 1)[0] for line in lines if "/" in line}
+                  chosen = [a for a in ALL if a in changed]
 
           print("Selected add-ons:", chosen)
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fp:
@@ -86,8 +90,8 @@ jobs:
           import os, re
           addon = os.environ["ADDON"]
           txt = open(f"{addon}/config.yaml", encoding="utf-8").read()
-          m_ver = re.search(r"^version:\s*["\x27]?([^"\x27\n]+)", txt, re.M)
-          m_img = re.search(r"^image:\s*["\x27]?([^"\x27\n]+)", txt, re.M)
+          m_ver = re.search(r"^version:\s*[\x22\x27]?([^\x22\x27\n]+)", txt, re.M)
+          m_img = re.search(r"^image:\s*[\x22\x27]?([^\x22\x27\n]+)", txt, re.M)
           assert m_ver and m_img, f"Missing version/image in {addon}/config.yaml"
           ver = m_ver.group(1).strip()
           img = m_img.group(1).strip().replace("{arch}", "amd64").lower()
