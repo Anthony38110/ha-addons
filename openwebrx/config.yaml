@@ -1,0 +1,41 @@
+# ==============================================================================
+# Add-on local Home Assistant : OpenWebRX+ (Exploration WebSDR multi-bandes)
+# ==============================================================================
+# Architecture 100 % locale et durcie :
+#   - `boot: manual` IMPÉRATIF : au démarrage du serveur HA OS, c'est `airband`
+#     (LFKP 119.615 MHz) qui détient la clé USB SDR. OpenWebRX+ n'est démarré qu'à
+#     la demande via le bouton du dashboard (et s'arrête auto après 5 min sans client).
+#   - Aucun port publié sur le LAN (bloc `ports:` volontairement omis).
+#   - Accès exclusif via HA Ingress (port interne 8073), compatible iPhone/4G.
+#   - Accès USB restreint (`usb: true`, sans `full_access` ni `privileged`).
+# ==============================================================================
+
+name: "OpenWebRX+ (Exploration WebSDR)"
+description: "Récepteur WebSDR multi-bandes avec cascade temps réel (FM, Aviation LFKP, VHF, PMR446) via Nooelec NESDR SMArt v5 en 100 % local (HA Ingress)."
+version: "1.0.0"
+slug: "openwebrx"
+image: "ghcr.io/anthony38110/ha-addon-{arch}-openwebrx"
+init: true
+arch:
+  - amd64
+startup: services
+boot: manual
+usb: true
+ingress: true
+ingress_port: 8073
+panel_icon: "mdi:sine-wave"
+panel_title: "WebSDR"
+panel_admin: false
+
+options:
+  # Numéro de série USB de la clé Nooelec NESDR SMArt v5 (vide = index 0)
+  sdr_serial: ""
+  # Passer à true puis redémarrer l'add-on pour régénérer profils & favoris par défaut
+  reset_default_config: false
+  # Nombre maximal de clients WebSocket simultanés sur la cascade
+  max_clients: 10
+
+schema:
+  sdr_serial: str?
+  reset_default_config: bool
+  max_clients: "int(1,20)"

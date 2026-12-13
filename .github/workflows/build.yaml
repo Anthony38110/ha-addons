@@ -15,6 +15,13 @@ on:
           - all
           - slicer_ad5x
           - grampsweb
+          - airband
+          - antigravity
+          - babyphone
+          - cave
+          - openwebrx
+          - reticulum
+          - tuwunel
   schedule:
     - cron: "0 4 1 * *"
 
@@ -44,7 +51,7 @@ jobs:
           python3 - <<'PY'
           import json, os, subprocess
 
-          ALL = ["slicer_ad5x", "grampsweb"]
+          ALL = ["slicer_ad5x", "grampsweb", "airband", "antigravity", "babyphone", "cave", "openwebrx", "reticulum", "tuwunel"]
           ev = os.environ["EVENT_NAME"]
           inp = os.environ.get("INPUT_ADDON", "all")
           before = os.environ.get("BEFORE_SHA", "")

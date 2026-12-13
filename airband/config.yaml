@@ -1,0 +1,57 @@
+# ==============================================================================
+# Add-on local Home Assistant : Radio Aviation LFKP (RTLSDR-Airband)
+# ==============================================================================
+# Architecture 100 % locale et durcie :
+#   - Aucun port publié sur le LAN (bloc `ports:` volontairement omis).
+#   - Accès utilisateur exclusif via HA Ingress (port interne 8099).
+#   - Flux Icecast interne limité à 127.0.0.1:8000 avec mot de passe éphémère.
+#   - Accès USB restreint (`usb: true`, sans `full_access` ni `privileged`).
+# ==============================================================================
+
+name: "Radio Aviation LFKP (RTL-Airband)"
+description: "Réception VHF Airband AM (LFKP 119.615 MHz) via clé SDR Nooelec NESDR SMArt v5 : flux audio continu + historique des transmissions en 100 % local."
+version: "1.0.0"
+slug: "airband"
+image: "ghcr.io/anthony38110/ha-addon-{arch}-airband"
+init: false
+arch:
+  - amd64
+startup: services
+boot: auto
+usb: true
+ingress: true
+ingress_port: 8099
+panel_icon: "mdi:radio-tower"
+panel_title: "Radio LFKP"
+panel_admin: false
+
+options:
+  # Numéro de série USB de la clé Nooelec NESDR SMArt v5 (vide = index 0)
+  sdr_serial: ""
+  # Gain tuner R820T2/R860 en dB (max 49.6 ; 38.6 est un bon point de départ VHF)
+  gain: 38.6
+  # Correction de fréquence en ppm (0 grâce au TCXO 0,5 ppm de la NESDR SMArt v5)
+  correction_ppm: 0
+  # Fréquence centrale SDR (volontairement décalée de la fréquence écoutée pour éviter le pic DC)
+  center_freq_mhz: 119.8
+  # Porteuse réelle OACI du canal 119.615 en pas 8,33 kHz : 119,616667 MHz
+  channel_freq_mhz: 119.616667
+  # Libellé affiché dans l'interface Web et les capteurs HA
+  channel_label: "LFKP 119.615 (A/A)"
+  # Seuil squelch SNR en dB (0.0 = squelch automatique adaptatif de rtl_airband ; >0 = seuil manuel)
+  squelch_snr_db: 0.0
+  # Enregistrement automatique d'un MP3 par transmission dans /data/recordings
+  record_transmissions: true
+  # Nombre maximal de clips MP3 conservés (purge FIFO automatique des plus anciens)
+  max_recordings: 100
+
+schema:
+  sdr_serial: str?
+  gain: "float(0,49.6)"
+  correction_ppm: "int(-100,100)"
+  center_freq_mhz: "float(108.0,137.0)"
+  channel_freq_mhz: "float(108.0,137.0)"
+  channel_label: str
+  squelch_snr_db: "float(0,40)"
+  record_transmissions: bool
+  max_recordings: "int(10,500)"

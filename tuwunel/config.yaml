@@ -1,0 +1,31 @@
+# Kaizen 2026-12-04 (P2 · Pérennité) :
+# - Plus aucun port publié sur le LAN : l'API Matrix reste joignable uniquement
+#   en interne (http://fb8f539d-tuwunel:8008) par HA Core et Cloudflared.
+#   L'accès distant passe par le tunnel Cloudflare `matrix.example.org`.
+# - Version applicative 1.0.2 (durcissement du manifeste, aucune migration DB).
+name: "Tuwunel (Matrix Homeserver)"
+description: "Serveur Matrix Rust léger (successeur de conduwuit) avec Sliding Sync natif pour Element X, .well-known intégré et zéro fédération."
+version: "1.0.2"
+slug: "tuwunel"
+image: "ghcr.io/anthony38110/ha-addon-{arch}-tuwunel"
+init: false
+arch:
+  - amd64
+startup: services
+boot: auto
+# Kaizen 2026-12-04 : bloc `ports` volontairement supprimé — plus d'exposition
+# directe du port 8008 sur le LAN (accès interne via le nom Docker `fb8f539d-tuwunel`).
+options:
+  server_name: "matrix.example.org"
+  well_known_client_url: "https://matrix.example.org"
+  allow_registration: false
+  registration_token: ""
+  allow_federation: false
+  max_request_size: 20971520
+schema:
+  server_name: str
+  well_known_client_url: url
+  allow_registration: bool
+  registration_token: password?
+  allow_federation: bool
+  max_request_size: int

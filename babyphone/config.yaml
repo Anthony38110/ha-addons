@@ -1,0 +1,40 @@
+# ==============================================================================
+# Add-on local Home Assistant : Babyphone iPhone (PiP & Écoute Nuit)
+# ==============================================================================
+# Architecture 100 % locale et durcie :
+#   - Aucun port publié sur le LAN (bloc `ports:` volontairement omis).
+#   - Accès utilisateur exclusif via HA Ingress (port interne 8098).
+#   - Consomme les flux RTSP isolés de go2rtc sur 172.30.32.1:8554.
+#   - Transcodage ffmpeg strictement à la demande (0 % CPU au repos).
+# ==============================================================================
+
+name: "Babyphone iPhone (PiP & Nuit)"
+description: "Portail Babyphone sombre pour iPhone/Safari : PiP vidéo HLS (H.264+AAC) et écoute audio continue écran verrouillé (Hugo, Gaël, ou mix simultané) en 100 % local via HA Ingress."
+version: "1.0.0"
+slug: "babyphone"
+image: "ghcr.io/anthony38110/ha-addon-{arch}-babyphone"
+init: false
+arch:
+  - amd64
+startup: services
+boot: auto
+ingress: true
+ingress_port: 8098
+panel_icon: "mdi:baby-face-outline"
+panel_title: "Babyphone"
+panel_admin: false
+
+options:
+  # Flux RTSP isolés sur le pont Docker go2rtc (port 8554 fermé sur le LAN)
+  rtsp_hugo: "rtsp://172.30.32.1:8554/Hugo_Stable"
+  rtsp_gael: "rtsp://172.30.32.1:8554/Gael"
+  # Débit MP3 du flux écoute nuit (64 kbps = léger, stable sur Wi-Fi/4G, très bonne clarté voix/pleurs)
+  audio_bitrate_kbps: 64
+  # Délai d'inactivité (secondes) avant arrêt automatique des processus ffmpeg
+  idle_timeout_s: 25
+
+schema:
+  rtsp_hugo: str
+  rtsp_gael: str
+  audio_bitrate_kbps: "int(32,128)"
+  idle_timeout_s: "int(10,120)"

@@ -12,3 +12,31 @@ updates:
     directory: "/grampsweb"
     schedule:
       interval: "weekly"
+  - package-ecosystem: "docker"
+    directory: "/airband"
+    schedule:
+      interval: "weekly"
+  - package-ecosystem: "docker"
+    directory: "/antigravity"
+    schedule:
+      interval: "weekly"
+  - package-ecosystem: "docker"
+    directory: "/babyphone"
+    schedule:
+      interval: "weekly"
+  - package-ecosystem: "docker"
+    directory: "/cave"
+    schedule:
+      interval: "weekly"
+  - package-ecosystem: "docker"
+    directory: "/openwebrx"
+    schedule:
+      interval: "weekly"
+  - package-ecosystem: "docker"
+    directory: "/reticulum"
+    schedule:
+      interval: "weekly"
+  - package-ecosystem: "docker"
+    directory: "/tuwunel"
+    schedule:
+      interval: "weekly"

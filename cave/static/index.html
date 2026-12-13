@@ -1,0 +1,1460 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cave à Vin · Climadiff</title>
+<style>
+  :root {
+    --bg: #0c0d12;
+    --bg2: #151722;
+    --card: rgba(25, 27, 38, 0.92);
+    --card-border: rgba(255, 255, 255, 0.08);
+    --text: #f3f4f6;
+    --muted: #9ca3af;
+    --wine: #9b2335;
+    --wine-light: #c83e52;
+    --gold: #d4af37;
+    --ok: #22c55e;
+    --warn: #f59e0b;
+    --danger: #ef4444;
+    --info: #38bdf8;
+    --c-rouge: #b91c1c;
+    --c-blanc: #eab308;
+    --c-rose: #f472b6;
+    --c-effervescent: #38bdf8;
+    --c-moelleux: #f59e0b;
+    --c-autre: #94a3b8;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: radial-gradient(circle at top right, rgba(155,35,53,0.18), transparent 45%), var(--bg);
+    color: var(--text);
+    padding-bottom: 84px;
+    min-height: 100vh;
+  }
+  header {
+    position: sticky; top: 0; z-index: 30;
+    backdrop-filter: blur(14px);
+    background: rgba(12, 13, 18, 0.88);
+    border-bottom: 1px solid var(--card-border);
+    padding: 12px 16px;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand-logo {
+    width: 34px; height: 34px; border-radius: 10px;
+    background: linear-gradient(135deg, var(--wine), #4b0f1b);
+    border: 1px solid rgba(212,175,55,0.4);
+    display: grid; place-items: center; font-size: 18px;
+  }
+  .brand h1 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: 0.2px; }
+  .brand small { display: block; font-size: 11px; color: var(--muted); }
+  .env-pill {
+    font-size: 12px; padding: 6px 10px; border-radius: 999px;
+    background: var(--bg2); border: 1px solid var(--card-border);
+    color: var(--text); cursor: pointer; white-space: nowrap;
+  }
+  .env-pill.alert { border-color: var(--danger); color: #fca5a5; }
+  main { max-width: 1100px; margin: 0 auto; padding: 14px; }
+  .view { display: none; }
+  .view.active { display: block; animation: fadeIn 0.18s ease; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+  /* Navigation basse mobile-first + desktop centrée */
+  nav.bottom-nav {
+    position: fixed; bottom: 0; left: 0; right: 0; z-index: 40;
+    background: rgba(16, 17, 25, 0.96);
+    backdrop-filter: blur(14px);
+    border-top: 1px solid var(--card-border);
+    display: grid; grid-template-columns: repeat(5, 1fr);
+    padding-bottom: env(safe-area-inset-bottom, 4px);
+  }
+  .nav-btn {
+    border: 0; background: transparent; color: var(--muted);
+    padding: 8px 4px; font-size: 11px; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+  }
+  .nav-btn .ico { font-size: 18px; line-height: 1.1; }
+  .nav-btn.active { color: var(--gold); font-weight: 600; }
+
+  /* KPIs & Cartes */
+  .kpi-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+    gap: 10px; margin-bottom: 14px;
+  }
+  .kpi {
+    background: var(--card); border: 1px solid var(--card-border);
+    border-radius: var(--radius); padding: 12px;
+  }
+  .kpi .lbl { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+  .kpi .val { font-size: 22px; font-weight: 700; margin-top: 4px; }
+  .kpi .sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+  .card {
+    background: var(--card); border: 1px solid var(--card-border);
+    border-radius: var(--radius); padding: 14px; margin-bottom: 12px;
+  }
+  .card h2, .card h3 { margin: 0 0 10px 0; font-size: 15px; }
+
+  /* Formulaires & boutons */
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  input, select, textarea {
+    background: #0f1119; color: var(--text);
+    border: 1px solid rgba(255,255,255,0.14); border-radius: 10px;
+    padding: 9px 11px; font-size: 14px; width: 100%; font-family: inherit;
+  }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--gold); }
+  .btn {
+    border: 1px solid var(--card-border); background: #1e2230; color: var(--text);
+    padding: 9px 13px; border-radius: 10px; font-size: 13px; font-weight: 600;
+    cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    text-decoration: none;
+  }
+  .btn:hover { filter: brightness(1.12); }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-primary { background: linear-gradient(135deg, var(--wine), #6e1524); border-color: rgba(212,175,55,0.35); }
+  .btn-gold { background: linear-gradient(135deg, #b89122, #8d6d14); color: #0c0d12; }
+  .btn-danger { background: rgba(239,68,68,0.18); border-color: rgba(239,68,68,0.45); color: #fca5a5; }
+  .btn-sm { padding: 6px 9px; font-size: 12px; border-radius: 8px; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .chip {
+    padding: 5px 10px; border-radius: 999px; font-size: 12px;
+    background: #1a1d2a; border: 1px solid var(--card-border); color: var(--muted);
+    cursor: pointer;
+  }
+  .chip.active { background: rgba(155,35,53,0.35); border-color: var(--wine-light); color: #fff; }
+
+  /* Liste des vins */
+  .wine-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 10px; }
+  .wine-card {
+    background: var(--card); border: 1px solid var(--card-border);
+    border-radius: var(--radius); padding: 12px;
+    display: flex; flex-direction: column; gap: 8px; position: relative;
+  }
+  .wine-top { display: flex; gap: 11px; align-items: flex-start; }
+  .wine-thumb {
+    width: 58px; height: 78px; border-radius: 9px; object-fit: cover;
+    background: #0f1118; border: 1px solid var(--card-border); flex-shrink: 0;
+    display: grid; place-items: center; font-size: 24px;
+  }
+  .wine-title { font-weight: 700; font-size: 15px; line-height: 1.25; }
+  .wine-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .badges { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+  .badge {
+    font-size: 11px; padding: 2px 7px; border-radius: 999px;
+    background: rgba(255,255,255,0.07); color: var(--text);
+  }
+  .b-rouge { background: rgba(185,28,28,0.28); color: #fecaca; border: 1px solid rgba(185,28,28,0.5); }
+  .b-blanc { background: rgba(234,179,8,0.2); color: #fef08a; border: 1px solid rgba(234,179,8,0.45); }
+  .b-rose { background: rgba(244,114,182,0.2); color: #fbcfe8; border: 1px solid rgba(244,114,182,0.45); }
+  .b-effervescent { background: rgba(56,189,248,0.2); color: #bae6fd; border: 1px solid rgba(56,189,248,0.45); }
+  .b-moelleux { background: rgba(245,158,11,0.22); color: #fde68a; border: 1px solid rgba(245,158,11,0.45); }
+  .b-ap-a_boire_vite { background: rgba(245,158,11,0.25); color: #fcd34d; }
+  .b-ap-apogee { background: rgba(34,197,94,0.2); color: #86efac; }
+  .b-ap-trop_jeune { background: rgba(56,189,248,0.16); color: #7dd3fc; }
+  .b-ap-passee { background: rgba(239,68,68,0.22); color: #fca5a5; }
+  .wine-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 4px; border-top: 1px solid rgba(255,255,255,0.05); }
+
+  /* Armoire Climadiff visuelle */
+  .climadiff-cabinet {
+    background: linear-gradient(180deg, #1b1c22, #121318);
+    border: 3px solid #2e303a; border-radius: 16px;
+    padding: 12px; display: flex; flex-direction: column; gap: 12px;
+    box-shadow: inset 0 0 28px rgba(0,0,0,0.75);
+  }
+  .shelf-block {
+    background: rgba(10, 11, 15, 0.72);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 12px; padding: 10px;
+  }
+  .shelf-block.bois { border-bottom: 5px solid #a97142; }
+  .shelf-block.fil { border-bottom: 4px solid #8c5c34; }
+  .shelf-block.fond { border-bottom: 5px solid #3f4250; }
+  .shelf-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+  .shelf-title { font-weight: 700; font-size: 13px; color: var(--gold); }
+  .row-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+  .row-tab {
+    font-size: 11px; padding: 3px 8px; border-radius: 6px;
+    background: #1f2330; border: 1px solid var(--card-border); color: var(--muted); cursor: pointer;
+  }
+  .row-tab.active { background: var(--wine); color: #fff; border-color: var(--wine-light); }
+  .slot-grid { display: grid; grid-template-columns: repeat(6, minmax(46px, 1fr)); gap: 7px; }
+  @media (max-width: 500px) { .slot-grid { grid-template-columns: repeat(3, 1fr); } }
+  .slot {
+    min-height: 62px; border-radius: 10px; padding: 5px;
+    border: 1px dashed rgba(255,255,255,0.16);
+    background: rgba(255,255,255,0.02);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    cursor: pointer; text-align: center; position: relative; transition: transform 0.1s;
+  }
+  .slot:hover { transform: scale(1.02); border-color: var(--gold); }
+  .slot.occupied { border-style: solid; background: rgba(255,255,255,0.06); }
+  .slot-dot {
+    width: 24px; height: 24px; border-radius: 50%;
+    border: 2px solid rgba(255,255,255,0.35); margin-bottom: 3px;
+    display: grid; place-items: center; font-size: 9px; font-weight: 800; color: #fff;
+  }
+  .slot-name { font-size: 10px; line-height: 1.15; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .slot-ap-dot {
+    position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%;
+  }
+
+  /* Grilles formulaires */
+  .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; }
+  .field label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  .scan-box {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin-bottom: 12px;
+  }
+  .scan-card {
+    background: linear-gradient(145deg, rgba(155,35,53,0.16), rgba(25,27,38,0.92));
+    border: 1px solid rgba(212,175,55,0.28); border-radius: var(--radius); padding: 13px;
+  }
+
+  /* Modale */
+  .modal-backdrop {
+    position: fixed; inset: 0; z-index: 60;
+    background: rgba(0,0,0,0.72); backdrop-filter: blur(4px);
+    display: none; align-items: center; justify-content: center; padding: 14px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    background: #161822; border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 16px; max-width: 540px; width: 100%; max-height: 90vh;
+    overflow-y: auto; padding: 16px;
+  }
+  .modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+  .toast {
+    position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 80;
+    background: #1f2937; color: #fff; border: 1px solid var(--gold);
+    padding: 9px 15px; border-radius: 999px; font-size: 13px; display: none;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.5); max-width: 92vw; text-align: center;
+  }
+  .empty { text-align: center; padding: 32px 16px; color: var(--muted); }
+  .muted { color: var(--muted); font-size: 12px; }
+  .svg-chart { width: 100%; height: 190px; display: block; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="brand-logo">🍷</div>
+    <div>
+      <h1>Cave à Vin · Climadiff</h1>
+      <small id="hdr-sub">Chargement…</small>
+    </div>
+  </div>
+  <button class="env-pill" id="hdr-env-pill" onclick="switchTab('climat')">🌡️ Sonde en attente</button>
+</header>
+
+<div class="toast" id="toast"></div>
+
+<main>
+  <!-- 1. INVENTAIRE -->
+  <section id="view-inventaire" class="view active">
+    <div class="kpi-grid" id="kpi-grid"></div>
+    <div class="card">
+      <div class="toolbar">
+        <input id="f-search" type="search" placeholder="🔍 Rechercher domaine, appellation, cépage, millésime…" style="flex:2;min-width:200px">
+        <select id="f-sort" style="flex:1;min-width:150px">
+          <option value="recent">Tri : Récents</option>
+          <option value="apogee">Tri : Priorité apogée</option>
+          <option value="millesime_asc">Tri : Millésime croissant</option>
+          <option value="millesime_desc">Tri : Millésime décroissant</option>
+          <option value="prix_desc">Tri : Prix décroissant</option>
+          <option value="nom">Tri : Alphabétique</option>
+        </select>
+      </div>
+      <div class="chips" id="f-color-chips">
+        <span class="chip active" data-val="">Toutes couleurs</span>
+        <span class="chip" data-val="Rouge">🔴 Rouge</span>
+        <span class="chip" data-val="Blanc">🟡 Blanc</span>
+        <span class="chip" data-val="Rosé">🌸 Rosé</span>
+        <span class="chip" data-val="Effervescent">🥂 Effervescent</span>
+        <span class="chip" data-val="Moelleux">🍯 Moelleux</span>
+      </div>
+      <div class="chips" id="f-apogee-chips">
+        <span class="chip active" data-val="">Toute apogée</span>
+        <span class="chip" data-val="a_boire_vite">⏳ À boire vite</span>
+        <span class="chip" data-val="apogee">✅ À l'apogée</span>
+        <span class="chip" data-val="trop_jeune">🌱 En garde</span>
+        <span class="chip" data-val="passee">⚠️ Déclin</span>
+      </div>
+    </div>
+    <div class="wine-list" id="wine-list"></div>
+  </section>
+
+  <!-- 2. PLAN CLIMADIFF -->
+  <section id="view-plan" class="view">
+    <div class="card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+      <div>
+        <h2 style="margin:0">🗄️ Armoire Climadiff — Plan des clayettes</h2>
+        <div class="muted" id="plan-summary">Clique sur un emplacement pour placer, déplacer ou ouvrir une bouteille.</div>
+      </div>
+      <button class="btn btn-sm" onclick="openZonesEditor()">⚙️ Configurer les clayettes</button>
+    </div>
+    <div class="climadiff-cabinet" id="climadiff-cabinet"></div>
+    <div class="card" style="margin-top:12px">
+      <h3>📦 Bouteilles en stock non rangées sur clayette (<span id="unplaced-count">0</span>)</h3>
+      <div id="unplaced-list" class="chips"></div>
+    </div>
+  </section>
+
+  <!-- 3. AJOUTER -->
+  <section id="view-ajouter" class="view">
+    <div class="scan-box">
+      <div class="scan-card">
+        <h3>📸 Photo d'étiquette (IA)</h3>
+        <p class="muted">Prends une photo ou importe une étiquette : l'IA Google pré-remplit domaine, millésime, appellation, apogée et accords.</p>
+        <input id="scan-file" type="file" accept="image/*" capture="environment" style="display:none" onchange="handleLabelFile(this)">
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-gold" id="btn-scan-label" onclick="document.getElementById('scan-file').click()">📷 Photographier / Importer</button>
+        </div>
+        <div id="scan-label-status" class="muted" style="margin-top:8px"></div>
+      </div>
+      <div class="scan-card">
+        <h3>🏷️ Code-barres EAN</h3>
+        <p class="muted">Scanne ou saisis le code-barres de la bouteille (base locale + Open Food Facts).</p>
+        <div style="display:flex;gap:6px">
+          <input id="ean-input" type="text" inputmode="numeric" placeholder="Ex : 3263280123456">
+          <button class="btn btn-primary" onclick="lookupEan()">Chercher</button>
+          <button class="btn" id="btn-cam-ean" onclick="toggleBarcodeScanner()">📷</button>
+        </div>
+        <div id="ean-video-wrap" style="display:none;margin-top:8px">
+          <video id="ean-video" playsinline style="width:100%;max-height:200px;border-radius:10px;background:#000"></video>
+          <button class="btn btn-sm btn-danger" onclick="stopBarcodeScanner()" style="margin-top:6px">Fermer caméra</button>
+        </div>
+        <div id="ean-status" class="muted" style="margin-top:6px"></div>
+      </div>
+    </div>
+
+    <form class="card" id="wine-form" onsubmit="submitWineForm(event)">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+        <h2 id="form-title" style="margin:0">➕ Nouvelle fiche vin</h2>
+        <button type="button" class="btn btn-sm" onclick="resetWineForm()">Réinitialiser</button>
+      </div>
+      <input type="hidden" id="w-id">
+      <input type="hidden" id="w-photo-file">
+      <div id="w-photo-preview-wrap" style="display:none;margin-bottom:10px;align-items:center;gap:10px">
+        <img id="w-photo-preview" src="" alt="Étiquette" style="height:84px;border-radius:8px;border:1px solid var(--card-border)">
+        <span class="muted">Vignette étiquette prête</span>
+      </div>
+      <div class="form-grid">
+        <div class="field"><label>Domaine / Château *</label><input id="w-domaine" required placeholder="Ex : Domaine Guigal"></div>
+        <div class="field"><label>Cuvée</label><input id="w-cuvee" placeholder="Ex : Brune et Blonde"></div>
+        <div class="field"><label>Appellation (AOC/AOP)</label><input id="w-appellation" placeholder="Ex : Côte-Rôtie"></div>
+        <div class="field"><label>Région</label><input id="w-region" placeholder="Ex : Vallée du Rhône"></div>
+        <div class="field"><label>Pays</label><input id="w-pays" value="France"></div>
+        <div class="field">
+          <label>Couleur *</label>
+          <select id="w-couleur">
+            <option value="Rouge">Rouge</option>
+            <option value="Blanc">Blanc</option>
+            <option value="Rosé">Rosé</option>
+            <option value="Effervescent">Effervescent</option>
+            <option value="Moelleux">Moelleux</option>
+            <option value="Autre">Autre</option>
+          </select>
+        </div>
+        <div class="field"><label>Millésime</label><input id="w-millesime" type="number" min="1900" max="2035" placeholder="2020"></div>
+        <div class="field"><label>Cépages</label><input id="w-cepages" placeholder="Syrah, Viognier"></div>
+        <div class="field"><label>Format (cl)</label><input id="w-format" type="number" step="0.5" value="75"></div>
+        <div class="field"><label>Degré (%)</label><input id="w-degre" type="number" step="0.1" placeholder="13.5"></div>
+        <div class="field"><label>Prix unitaire (€)</label><input id="w-prix" type="number" step="0.01" placeholder="24.50"></div>
+        <div class="field"><label>Lieu d'achat</label><input id="w-lieu" placeholder="Caviste, domaine…"></div>
+        <div class="field"><label>Date d'achat</label><input id="w-date" type="date"></div>
+        <div class="field"><label>Apogée début (année)</label><input id="w-ap-debut" type="number" placeholder="2025"></div>
+        <div class="field"><label>Apogée fin (année)</label><input id="w-ap-fin" type="number" placeholder="2032"></div>
+        <div class="field"><label>T° de service</label><input id="w-temp-srv" placeholder="16-18 °C"></div>
+        <div class="field"><label>Carafage (min)</label><input id="w-carafage" type="number" value="0"></div>
+        <div class="field"><label>Code EAN</label><input id="w-ean"></div>
+      </div>
+      <div class="form-grid" style="margin-top:10px">
+        <div class="field"><label>Accords mets-vins</label><input id="w-accords" placeholder="Côte de bœuf, gibier, Saint-Marcellin"></div>
+        <div class="field"><label>Notes personnelles</label><input id="w-notes" placeholder="Souvenir, cadeau, commentaire…"></div>
+      </div>
+      <div class="form-grid" id="qty-zone-row" style="margin-top:10px">
+        <div class="field"><label>Nombre de bouteilles</label><input id="w-qty" type="number" min="1" max="60" value="1"></div>
+        <div class="field">
+          <label>Placement automatique sur clayette</label>
+          <select id="w-auto-zone"><option value="">Non rangée (à placer plus tard)</option></select>
+        </div>
+      </div>
+      <div style="margin-top:14px;display:flex;gap:8px;justify-content:flex-end">
+        <button type="submit" class="btn btn-primary" id="btn-save-wine">💾 Enregistrer dans la cave</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- 4. SOMMELIER & APOGÉE -->
+  <section id="view-sommelier" class="view">
+    <div class="chips">
+      <span class="chip active" id="sub-tab-som" onclick="switchSomSub('som')">🧠 Quoi boire ce soir ?</span>
+      <span class="chip" id="sub-tab-ap" onclick="switchSomSub('ap')">📅 Calendrier d'apogée</span>
+      <span class="chip" id="sub-tab-hist" onclick="switchSomSub('hist')">📖 Journal de dégustation</span>
+    </div>
+
+    <div id="som-panel">
+      <div class="card">
+        <h2>🍷 Sommelier IA — Uniquement parmi ta cave</h2>
+        <div class="chips">
+          <span class="chip" onclick="askSommelier('Côte de bœuf grillée')">🥩 Côte de bœuf</span>
+          <span class="chip" onclick="askSommelier('Volaille rôtie aux champignons')">🍗 Volaille</span>
+          <span class="chip" onclick="askSommelier('Poisson en sauce ou Saint-Jacques')">🐟 Poisson</span>
+          <span class="chip" onclick="askSommelier('Raclette ou fondue savoyarde')">🧀 Raclette</span>
+          <span class="chip" onclick="askSommelier('Plateau de fromages affinés')">🧀 Fromages</span>
+          <span class="chip" onclick="askSommelier('Apéritif festif')">🥂 Apéro</span>
+          <span class="chip" onclick="askSommelier('Une bouteille à boire absolument bientôt')">⏳ Urgence apogée</span>
+        </div>
+        <div style="display:flex;gap:8px">
+          <input id="som-query" placeholder="Décris ton menu, une envie ou un style de vin…">
+          <button class="btn btn-gold" id="btn-som-ask" onclick="askSommelier()">Conseiller</button>
+        </div>
+      </div>
+      <div id="som-results"></div>
+    </div>
+
+    <div id="ap-panel" style="display:none"></div>
+    <div id="hist-panel" style="display:none"></div>
+  </section>
+
+  <!-- 5. CLIMAT & RÉGLAGES -->
+  <section id="view-climat" class="view">
+    <div class="kpi-grid" id="env-kpis"></div>
+    <div class="card" id="env-banner" style="display:none;border-color:rgba(245,158,11,0.45)"></div>
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+        <h3 style="margin:0">📈 Historique Température & Hygrométrie</h3>
+        <select id="env-days" style="width:auto" onchange="loadEnv()">
+          <option value="7">7 jours</option>
+          <option value="14" selected>14 jours</option>
+          <option value="30">30 jours</option>
+        </select>
+      </div>
+      <svg id="env-chart" class="svg-chart" viewBox="0 0 600 180"></svg>
+      <div class="muted" id="env-chart-legend" style="margin-top:4px"></div>
+    </div>
+
+    <div class="card">
+      <h3>🔌 Associer tes capteurs Home Assistant (Température · Humidité · Porte)</h3>
+      <p class="muted">Dès que tu ajoutes une sonde T°/HR (Zigbee, BLE ou ESPHome) dans Home Assistant, sélectionne-la ici : le graphique, le point de rosée et les alertes Matrix s'activent aussitôt.</p>
+      <div class="form-grid">
+        <div class="field"><label>Capteur Température</label><select id="cfg-temp-entity"><option value="">— Aucun —</option></select></div>
+        <div class="field"><label>Capteur Humidité</label><select id="cfg-hum-entity"><option value="">— Aucun —</option></select></div>
+        <div class="field"><label>Capteur Porte (optionnel)</label><select id="cfg-door-entity"><option value="">— Aucun —</option></select></div>
+      </div>
+      <div class="form-grid" style="margin-top:10px">
+        <div class="field"><label>T° min (°C)</label><input id="cfg-tmin" type="number" step="0.5" value="10"></div>
+        <div class="field"><label>T° max (°C)</label><input id="cfg-tmax" type="number" step="0.5" value="16"></div>
+        <div class="field"><label>Humidité min (%)</label><input id="cfg-hmin" type="number" step="1" value="55"></div>
+        <div class="field"><label>Humidité max (%)</label><input id="cfg-hmax" type="number" step="1" value="80"></div>
+      </div>
+      <div style="margin-top:12px;display:flex;justify-content:flex-end">
+        <button class="btn btn-primary" onclick="saveEnvConfig()">💾 Enregistrer & Synchroniser HA</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>📤 Sauvegarde & Import / Export</h3>
+      <div style="display:flex;flex-wrap:wrap;gap:8px">
+        <a class="btn" href="./api/export/csv" download="cave_a_vin_export.csv">📄 Exporter CSV (Excel)</a>
+        <a class="btn" href="./api/export/json" download="cave_a_vin_backup.json">💾 Exporter JSON complet</a>
+        <input id="import-json-file" type="file" accept=".json,application/json" style="display:none" onchange="importJsonBackup(this)">
+        <button class="btn" onclick="document.getElementById('import-json-file').click()">📥 Importer JSON</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<nav class="bottom-nav">
+  <button class="nav-btn active" data-tab="inventaire" onclick="switchTab('inventaire')"><span class="ico">🍾</span>Inventaire</button>
+  <button class="nav-btn" data-tab="plan" onclick="switchTab('plan')"><span class="ico">🗄️</span>Climadiff</button>
+  <button class="nav-btn" data-tab="ajouter" onclick="switchTab('ajouter')"><span class="ico">📸</span>Ajouter</button>
+  <button class="nav-btn" data-tab="sommelier" onclick="switchTab('sommelier')"><span class="ico">🧠</span>Sommelier</button>
+  <button class="nav-btn" data-tab="climat" onclick="switchTab('climat')"><span class="ico">🌡️</span>Climat</button>
+</nav>
+
+<div class="modal-backdrop" id="modal-backdrop" onclick="if(event.target===this)closeModal()">
+  <div class="modal" id="modal-content"></div>
+</div>
+
+<script>
+const STATE = {
+  wines: [],
+  zones: [],
+  plan: { zones: [], placed: [], unplaced: [] },
+  status: null,
+  colorFilter: '',
+  apogeeFilter: '',
+  rowSelection: {}, // zone_id -> row_idx actif sur le plan
+  barcodeStream: null,
+};
+
+const COLOR_HEX = {
+  'Rouge': '#b91c1c',
+  'Blanc': '#ca8a04',
+  'Rosé': '#db2777',
+  'Effervescent': '#0284c7',
+  'Moelleux': '#d97706',
+  'Autre': '#64748b',
+};
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+
+function toast(msg, ms = 3200) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.display = 'block';
+  clearTimeout(window._toastTimer);
+  window._toastTimer = setTimeout(() => { el.style.display = 'none'; }, ms);
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(`./${path.replace(/^\//, '')}`, {
+    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+    ...opts,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Erreur HTTP ${res.status}`);
+  return data;
+}
+
+function switchTab(tab) {
+  document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+  document.getElementById(`view-${tab}`).classList.add('active');
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  if (tab === 'inventaire') { loadStatus(); loadWines(); }
+  else if (tab === 'plan') loadPlan();
+  else if (tab === 'ajouter') loadZonesForSelect();
+  else if (tab === 'sommelier') { loadApogeeCalendar(); loadHistory(); }
+  else if (tab === 'climat') loadEnv();
+}
+
+function openModal(html) {
+  document.getElementById('modal-content').innerHTML = html;
+  document.getElementById('modal-backdrop').classList.add('open');
+}
+function closeModal() {
+  document.getElementById('modal-backdrop').classList.remove('open');
+}
+
+// ============================================================================
+// 1. STATUT & INVENTAIRE
+// ============================================================================
+async function loadStatus() {
+  try {
+    const st = await api('api/status');
+    STATE.status = st;
+    document.getElementById('hdr-sub').textContent =
+      `${st.total_bottles} btl · ${st.total_refs} réf. · ${st.capacity_used}/${st.capacity_total} casiers`;
+
+    const envPill = document.getElementById('hdr-env-pill');
+    if (st.env && st.env.configured && (st.env.temp_c !== null || st.env.humidity_pct !== null)) {
+      const t = st.env.temp_c !== null ? `${st.env.temp_c} °C` : '—';
+      const h = st.env.humidity_pct !== null ? `${st.env.humidity_pct} %` : '—';
+      envPill.textContent = `🌡️ ${t} · 💧 ${h}`;
+      envPill.classList.toggle('alert', !!st.env.alert_active);
+    } else {
+      envPill.textContent = '🌡️ Sonde T°/HR en attente';
+      envPill.classList.remove('alert');
+    }
+
+    const bc = st.by_color || {};
+    const pct = st.capacity_total > 0 ? Math.round((st.capacity_used / st.capacity_total) * 100) : 0;
+    document.getElementById('kpi-grid').innerHTML = `
+      <div class="kpi"><div class="lbl">Bouteilles en stock</div><div class="val">${st.total_bottles}</div>
+        <div class="sub">🔴 ${bc.Rouge||0} · 🟡 ${bc.Blanc||0} · 🌸 ${bc.Rosé||0} · 🥂 ${bc.Effervescent||0}</div></div>
+      <div class="kpi"><div class="lbl">Valeur estimée</div><div class="val">${(st.total_value_eur||0).toFixed(0)} €</div>
+        <div class="sub">${st.total_refs} référence(s)</div></div>
+      <div class="kpi"><div class="lbl">Apogée</div><div class="val">${st.peak_count + st.drink_soon_count}</div>
+        <div class="sub">${st.drink_soon_count} à boire vite · ${st.peak_count} au top</div></div>
+      <div class="kpi"><div class="lbl">Remplissage Climadiff</div><div class="val">${pct} %</div>
+        <div class="sub">${st.capacity_used} / ${st.capacity_total} places occupées</div></div>
+    `;
+  } catch (e) { console.error(e); }
+}
+
+async function loadWines() {
+  const q = document.getElementById('f-search').value.trim();
+  const sort = document.getElementById('f-sort').value;
+  const params = new URLSearchParams({ status: 'in_stock', sort });
+  if (q) params.set('q', q);
+  if (STATE.colorFilter) params.set('couleur', STATE.colorFilter);
+  if (STATE.apogeeFilter) params.set('apogee', STATE.apogeeFilter);
+
+  const data = await api(`api/wines?${params.toString()}`);
+  STATE.wines = data.wines || [];
+  const list = document.getElementById('wine-list');
+  if (!STATE.wines.length) {
+    list.innerHTML = `
+      <div class="empty card" style="grid-column:1/-1">
+        <div style="font-size:34px">🍾</div>
+        <h3>Aucune bouteille trouvée</h3>
+        <p class="muted">Partons de zéro : scanne une étiquette ou ajoute ta première bouteille dans l'onglet <b>Ajouter</b>.</p>
+        <button class="btn btn-primary" onclick="switchTab('ajouter')">📸 Ajouter une bouteille</button>
+      </div>`;
+    return;
+  }
+
+  list.innerHTML = STATE.wines.map(w => {
+    const cCls = 'b-' + (w.couleur || 'autre').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const thumb = w.photo_file
+      ? `<img class="wine-thumb" src="./photos/${esc(w.photo_file)}" alt="Étiquette">`
+      : `<div class="wine-thumb">🍷</div>`;
+    const slots = (w.slots_labels || []).slice(0, 3).map(s => `<span class="badge">📍 ${esc(s)}</span>`).join('');
+    const moreSlots = w.slots_labels.length > 3 ? `<span class="badge">+${w.slots_labels.length - 3}</span>` : '';
+    return `
+      <div class="wine-card">
+        <div class="wine-top">
+          ${thumb}
+          <div style="min-width:0;flex:1">
+            <div class="wine-title">${esc(w.domaine)} ${w.cuvee ? '· ' + esc(w.cuvee) : ''}</div>
+            <div class="wine-sub">${esc(w.appellation || '—')} ${w.region ? '· ' + esc(w.region) : ''} ${w.millesime ? '· <b>' + w.millesime + '</b>' : ''}</div>
+            <div class="badges">
+              <span class="badge ${cCls}">${esc(w.couleur)}</span>
+              <span class="badge"><b>${w.qty_in_stock}</b> btl</span>
+              <span class="badge b-ap-${esc(w.apogee_status)}">${esc(w.apogee_label)}</span>
+              ${w.prix_unitaire ? `<span class="badge">${w.prix_unitaire} €</span>` : ''}
+            </div>
+            <div class="badges">${slots}${moreSlots}</div>
+          </div>
+        </div>
+        ${w.accords_mets ? `<div class="muted">🍽️ ${esc(w.accords_mets)}</div>` : ''}
+        <div class="wine-actions">
+          <button class="btn btn-sm btn-primary" onclick="openConsumeModal(${w.id})">🍷 Boire / Offrir</button>
+          <button class="btn btn-sm" onclick="quickAddBottle(${w.id})">+1</button>
+          <button class="btn btn-sm" onclick="openWineSlotsModal(${w.id})">📍 Casiers</button>
+          <button class="btn btn-sm" onclick="editWine(${w.id})">✏️</button>
+          <button class="btn btn-sm btn-danger" onclick="deleteWine(${w.id})">🗑️</button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+async function quickAddBottle(wineId) {
+  await api(`api/wines/${wineId}/add_bottles`, { method: 'POST', body: JSON.stringify({ qty: 1 }) });
+  toast('1 bouteille ajoutée au stock');
+  loadStatus(); loadWines();
+}
+
+async function deleteWine(wineId) {
+  if (!confirm('Supprimer définitivement cette fiche vin et ses bouteilles ?')) return;
+  await api(`api/wines/${wineId}`, { method: 'DELETE' });
+  toast('Fiche supprimée');
+  loadStatus(); loadWines();
+}
+
+function openConsumeModal(wineId, specificBottleId = null) {
+  const w = STATE.wines.find(x => x.id === wineId) || null;
+  const bottles = w ? w.bottles : [];
+  const targetBid = specificBottleId || (bottles[0] && bottles[0].id);
+  if (!targetBid) return toast('Aucune bouteille disponible');
+  const title = w ? `${w.domaine} ${w.cuvee || ''} ${w.millesime || ''}` : 'Bouteille';
+  const selectHtml = bottles.length > 1
+    ? `<div class="field" style="margin-bottom:10px"><label>Emplacement à ouvrir</label>
+       <select id="cons-bid">${bottles.map(b => `<option value="${b.id}" ${b.id===targetBid?'selected':''}>${esc(b.slot_label)}</option>`).join('')}</select></div>`
+    : `<input type="hidden" id="cons-bid" value="${targetBid}">`;
+
+  openModal(`
+    <div class="modal-head"><h3>🍷 Ouvrir / Offrir — ${esc(title)}</h3><button class="btn btn-sm" onclick="closeModal()">✕</button></div>
+    ${selectHtml}
+    <div class="form-grid">
+      <div class="field"><label>Action</label>
+        <select id="cons-action"><option value="consumed">🍷 Dégustée</option><option value="gifted">🎁 Offerte</option></select>
+      </div>
+      <div class="field"><label>Note (/5)</label>
+        <select id="cons-rating">
+          <option value="">Sans note</option>
+          <option value="5">★★★★★ (5/5 — Exceptionnel)</option>
+          <option value="4">★★★★☆ (4/5 — Très bon)</option>
+          <option value="3">★★★☆☆ (3/5 — Agréable)</option>
+          <option value="2">★★☆☆☆ (2/5 — Moyen)</option>
+          <option value="1">★☆☆☆☆ (1/5 — Décevant)</option>
+        </select>
+      </div>
+    </div>
+    <div class="field" style="margin-top:10px"><label>Avec qui / Occasion</label><input id="cons-with" placeholder="Ex : Repas famille, raclette…"></div>
+    <div class="field" style="margin-top:10px"><label>Notes de dégustation</label><textarea id="cons-notes" rows="3" placeholder="Arômes, équilibre, à racheter…"></textarea></div>
+    <div style="margin-top:14px;display:flex;justify-content:flex-end;gap:8px">
+      <button class="btn" onclick="closeModal()">Annuler</button>
+      <button class="btn btn-primary" onclick="confirmConsume()">Valider la sortie</button>
+    </div>
+  `);
+}
+
+async function confirmConsume() {
+  const bid = document.getElementById('cons-bid').value;
+  await api(`api/bottles/${bid}/consume`, {
+    method: 'POST',
+    body: JSON.stringify({
+      action: document.getElementById('cons-action').value,
+      tasting_rating: document.getElementById('cons-rating').value || null,
+      tasting_with: document.getElementById('cons-with').value,
+      tasting_notes: document.getElementById('cons-notes').value,
+    }),
+  });
+  closeModal();
+  toast('Santé ! Sortie enregistrée dans le journal');
+  loadStatus(); loadWines();
+  if (document.getElementById('view-plan').classList.contains('active')) loadPlan();
+}
+
+function openWineSlotsModal(wineId) {
+  const w = STATE.wines.find(x => x.id === wineId);
+  if (!w) return;
+  openModal(`
+    <div class="modal-head"><h3>📍 Emplacements — ${esc(w.domaine)}</h3><button class="btn btn-sm" onclick="closeModal()">✕</button></div>
+    <p class="muted">Chaque ligne correspond à une bouteille physique en stock. Utilise l'onglet <b>Climadiff</b> pour les placer précisément sur le plan.</p>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      ${w.bottles.map((b, i) => `
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:8px;background:#0f1119;border-radius:10px">
+          <span>Btl #${i+1} : <b>${esc(b.slot_label)}</b></span>
+          <div style="display:flex;gap:6px">
+            <button class="btn btn-sm" onclick="closeModal();switchTab('plan');setTimeout(()=>openMoveModal(${b.id}),150)">Déplacer</button>
+            <button class="btn btn-sm btn-danger" onclick="removeSingleBottle(${b.id})">Suppr.</button>
+          </div>
+        </div>`).join('')}
+    </div>
+  `);
+}
+
+async function removeSingleBottle(bid) {
+  if (!confirm('Retirer cette bouteille du stock (erreur de saisie) ?')) return;
+  await api(`api/bottles/${bid}`, { method: 'DELETE' });
+  closeModal();
+  toast('Bouteille retirée');
+  loadStatus(); loadWines();
+}
+
+// ============================================================================
+// 2. PLAN VISUEL CLIMADIFF
+// ============================================================================
+async function loadPlan() {
+  const data = await api('api/plan');
+  STATE.plan = data;
+  STATE.zones = data.zones || [];
+
+  const totalCap = STATE.zones.reduce((a, z) => a + z.capacity, 0);
+  document.getElementById('plan-summary').textContent =
+    `${data.placed.length} placée(s) · ${data.unplaced.length} non rangée(s) · Capacité totale ${totalCap} emplacements`;
+
+  const slotMap = {};
+  data.placed.forEach(b => { slotMap[`${b.zone_id}|${b.row_idx}|${b.col_idx}`] = b; });
+
+  const cab = document.getElementById('climadiff-cabinet');
+  cab.innerHTML = STATE.zones.map(z => {
+    const activeRow = Math.min(STATE.rowSelection[z.id] ?? 0, z.rows.length - 1);
+    const tabs = z.rows.map((rname, idx) => {
+      const countRow = data.placed.filter(b => b.zone_id === z.id && b.row_idx === idx).length;
+      return `<button class="row-tab ${idx===activeRow?'active':''}" onclick="selectShelfRow('${esc(z.id)}',${idx})">${esc(rname)} (${countRow}/${z.cols})</button>`;
+    }).join('');
+    let slotsHtml = '';
+    for (let c = 0; c < z.cols; c++) {
+      const b = slotMap[`${z.id}|${activeRow}|${c}`];
+      if (b) {
+        const hex = COLOR_HEX[b.couleur] || '#64748b';
+        const apColor = b.apogee_status === 'a_boire_vite' ? '#f59e0b' : (b.apogee_status === 'apogee' ? '#22c55e' : (b.apogee_status === 'passee' ? '#ef4444' : 'transparent'));
+        slotsHtml += `
+          <div class="slot occupied" onclick="openSlotOccupiedModal(${b.bottle_id})">
+            <span class="slot-ap-dot" style="background:${apColor}"></span>
+            <div class="slot-dot" style="background:${hex}">${b.millesime ? String(b.millesime).slice(-2) : '•'}</div>
+            <div class="slot-name">${esc(b.domaine)}</div>
+          </div>`;
+      } else {
+        slotsHtml += `
+          <div class="slot" onclick="openSlotEmptyModal('${esc(z.id)}',${activeRow},${c})">
+            <div style="font-size:16px;color:rgba(255,255,255,0.22)">+</div>
+            <div class="slot-name" style="color:var(--muted)">#${c+1}</div>
+          </div>`;
+      }
+    }
+    return `
+      <div class="shelf-block ${esc(z.shelf_type)}">
+        <div class="shelf-head">
+          <div class="shelf-title">${esc(z.id)} · ${esc(z.name)}</div>
+          <div class="row-tabs">${tabs}</div>
+        </div>
+        <div class="slot-grid">${slotsHtml}</div>
+      </div>`;
+  }).join('');
+
+  document.getElementById('unplaced-count').textContent = data.unplaced.length;
+  document.getElementById('unplaced-list').innerHTML = data.unplaced.length
+    ? data.unplaced.map(b => `
+        <span class="chip" onclick="openMoveModal(${b.bottle_id})">
+          🍾 ${esc(b.domaine)} ${b.millesime||''} (${esc(b.couleur)}) → Placer
+        </span>`).join('')
+    : '<span class="muted">Toutes tes bouteilles en stock sont rangées sur un casier.</span>';
+}
+
+function selectShelfRow(zid, idx) {
+  STATE.rowSelection[zid] = idx;
+  loadPlan();
+}
+
+function openSlotOccupiedModal(bottleId) {
+  const b = STATE.plan.placed.find(x => x.bottle_id === bottleId);
+  if (!b) return;
+  openModal(`
+    <div class="modal-head"><h3>🍾 ${esc(b.domaine)} ${b.cuvee ? '· ' + esc(b.cuvee) : ''}</h3><button class="btn btn-sm" onclick="closeModal()">✕</button></div>
+    <p class="muted">📍 <b>${esc(b.slot_label)}</b> · ${esc(b.couleur)} · ${esc(b.appellation||'')} ${b.millesime||''}</p>
+    <p class="muted">Apogée : <b>${esc(b.apogee_label)}</b> ${b.temp_service_c ? '· T° ' + esc(b.temp_service_c) : ''}</p>
+    ${b.accords_mets ? `<p class="muted">🍽️ ${esc(b.accords_mets)}</p>` : ''}
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:14px">
+      <button class="btn btn-primary" onclick="closeModal();openConsumeModal(${b.wine_id}, ${b.bottle_id})">🍷 Boire / Offrir</button>
+      <button class="btn" onclick="openMoveModal(${b.bottle_id})">📦 Déplacer / Échanger</button>
+      <button class="btn btn-danger" onclick="unplaceBottle(${b.bottle_id})">Retirer du casier</button>
+    </div>
+  `);
+}
+
+async function unplaceBottle(bottleId) {
+  await api(`api/bottles/${bottleId}/move`, { method: 'POST', body: JSON.stringify({ zone_id: null }) });
+  closeModal();
+  toast('Bouteille passée en "Non rangée"');
+  loadPlan(); loadStatus();
+}
+
+function openSlotEmptyModal(zid, rIdx, cIdx) {
+  const z = STATE.zones.find(x => x.id === zid);
+  const label = `${zid} · ${z ? z.rows[rIdx] : ''} · #${cIdx+1}`;
+  const candidates = [...STATE.plan.unplaced, ...STATE.plan.placed];
+  const opts = candidates.map(b =>
+    `<option value="${b.bottle_id}">${esc(b.domaine)} ${b.millesime||''} (${esc(b.slot_label)})</option>`
+  ).join('');
+
+  openModal(`
+    <div class="modal-head"><h3>📍 Emplacement libre : ${esc(label)}</h3><button class="btn btn-sm" onclick="closeModal()">✕</button></div>
+    ${candidates.length ? `
+      <div class="field"><label>Placer une bouteille déjà en stock</label>
+        <select id="place-bid">${opts}</select>
+      </div>
+      <div style="margin-top:10px;display:flex;gap:8px;justify-content:flex-end">
+        <button class="btn btn-primary" onclick="placeBottleHere('${esc(zid)}',${rIdx},${cIdx})">Placer ici</button>
+      </div>
+      <hr style="border-color:rgba(255,255,255,0.08);margin:14px 0">
+    ` : '<p class="muted">Aucune bouteille existante à déplacer pour l\'instant.</p>'}
+    <button class="btn btn-gold" style="width:100%" onclick="closeModal();switchTab('ajouter');document.getElementById('w-auto-zone').value='${esc(zid)}'">
+      ➕ Ajouter une nouvelle bouteille sur ${esc(zid)}
+    </button>
+  `);
+}
+
+async function placeBottleHere(zid, rIdx, cIdx) {
+  const bid = document.getElementById('place-bid').value;
+  await api(`api/bottles/${bid}/move`, {
+    method: 'POST',
+    body: JSON.stringify({ zone_id: zid, row_idx: rIdx, col_idx: cIdx, swap: false }),
+  });
+  closeModal();
+  toast('Bouteille placée');
+  loadPlan(); loadStatus();
+}
+
+function openMoveModal(bottleId) {
+  const optsZ = STATE.zones.map(z => `<option value="${esc(z.id)}">${esc(z.id)} · ${esc(z.name)}</option>`).join('');
+  openModal(`
+    <div class="modal-head"><h3>📦 Déplacer / Échanger une bouteille</h3><button class="btn btn-sm" onclick="closeModal()">✕</button></div>
+    <div class="form-grid">
+      <div class="field"><label>Clayette</label><select id="mv-zone" onchange="refreshMoveRows()">${optsZ}</select></div>
+      <div class="field"><label>Rang</label><select id="mv-row"></select></div>
+      <div class="field"><label>Colonne</label><select id="mv-col"></select></div>
+    </div>
+    <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13px">
+      <input type="checkbox" id="mv-swap" checked style="width:auto"> Échanger automatiquement si l'emplacement est déjà occupé
+    </label>
+    <div style="margin-top:14px;display:flex;justify-content:flex-end;gap:8px">
+      <button class="btn" onclick="closeModal()">Annuler</button>
+      <button class="btn btn-primary" onclick="confirmMove(${bottleId})">Confirmer</button>
+    </div>
+  `);
+  refreshMoveRows();
+}
+
+function refreshMoveRows() {
+  const zid = document.getElementById('mv-zone').value;
+  const z = STATE.zones.find(x => x.id === zid);
+  if (!z) return;
+  document.getElementById('mv-row').innerHTML = z.rows.map((r, i) => `<option value="${i}">${esc(r)}</option>`).join('');
+  document.getElementById('mv-col').innerHTML = Array.from({length: z.cols}, (_, i) => `<option value="${i}">#${i+1}</option>`).join('');
+}
+
+async function confirmMove(bottleId) {
+  try {
+    await api(`api/bottles/${bottleId}/move`, {
+      method: 'POST',
+      body: JSON.stringify({
+        zone_id: document.getElementById('mv-zone').value,
+        row_idx: Number(document.getElementById('mv-row').value),
+        col_idx: Number(document.getElementById('mv-col').value),
+        swap: document.getElementById('mv-swap').checked,
+      }),
+    });
+    closeModal();
+    toast('Emplacement mis à jour');
+    loadPlan(); loadStatus();
+  } catch (e) { toast(e.message); }
+}
+
+function openZonesEditor() {
+  const rows = STATE.zones.map(z => `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px;background:#0f1119;border-radius:10px">
+      <div><b>${esc(z.id)}</b> · ${esc(z.name)}<div class="muted">${z.cols} col × [${esc(z.rows.join(', '))}] = ${z.capacity} places</div></div>
+      <div style="display:flex;gap:5px">
+        <button class="btn btn-sm" onclick="editZoneForm('${esc(z.id)}')">✏️</button>
+        <button class="btn btn-sm btn-danger" onclick="deleteZone('${esc(z.id)}')">🗑️</button>
+      </div>
+    </div>`).join('');
+
+  openModal(`
+    <div class="modal-head"><h3>⚙️ Clayettes & Zones</h3><button class="btn btn-sm" onclick="closeModal()">✕</button></div>
+    <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px">${rows}</div>
+    <hr style="border-color:rgba(255,255,255,0.08)">
+    <h4>Ajouter une clayette / zone</h4>
+    <div class="form-grid">
+      <div class="field"><label>Code court (ex: C7, RACK1)</label><input id="nz-id" placeholder="C7"></div>
+      <div class="field"><label>Nom</label><input id="nz-name" placeholder="Clayette 7"></div>
+      <div class="field"><label>Type</label>
+        <select id="nz-type"><option value="bois">Bois</option><option value="fil">Fil</option><option value="fond">Fond / Casier</option></select>
+      </div>
+      <div class="field"><label>Colonnes</label><input id="nz-cols" type="number" value="6" min="1" max="20"></div>
+      <div class="field"><label>Rangs (séparés par virgule)</label><input id="nz-rows" value="Avant, Arrière"></div>
+      <div class="field"><label>Ordre</label><input id="nz-order" type="number" value="${STATE.zones.length+1}"></div>
+    </div>
+    <div style="margin-top:12px;display:flex;justify-content:flex-end">
+      <button class="btn btn-primary" onclick="createZone()">+ Ajouter cette zone</button>
+    </div>
+  `);
+}
+
+async function createZone() {
+  try {
+    await api('api/zones', {
+      method: 'POST',
+      body: JSON.stringify({
+        id: document.getElementById('nz-id').value.trim(),
+        name: document.getElementById('nz-name').value.trim(),
+        shelf_type: document.getElementById('nz-type').value,
+        cols: Number(document.getElementById('nz-cols').value),
+        rows: document.getElementById('nz-rows').value.split(',').map(s => s.trim()).filter(Boolean),
+        order_idx: Number(document.getElementById('nz-order').value),
+      }),
+    });
+    toast('Zone ajoutée');
+    await loadPlan();
+    openZonesEditor();
+  } catch (e) { toast(e.message); }
+}
+
+function editZoneForm(zid) {
+  const z = STATE.zones.find(x => x.id === zid);
+  if (!z) return;
+  openModal(`
+    <div class="modal-head"><h3>✏️ Modifier ${esc(z.id)}</h3><button class="btn btn-sm" onclick="openZonesEditor()">Retour</button></div>
+    <div class="form-grid">
+      <div class="field"><label>Nom</label><input id="ez-name" value="${esc(z.name)}"></div>
+      <div class="field"><label>Type</label>
+        <select id="ez-type">
+          <option value="bois" ${z.shelf_type==='bois'?'selected':''}>Bois</option>
+          <option value="fil" ${z.shelf_type==='fil'?'selected':''}>Fil</option>
+          <option value="fond" ${z.shelf_type==='fond'?'selected':''}>Fond</option>
+        </select>
+      </div>
+      <div class="field"><label>Colonnes</label><input id="ez-cols" type="number" value="${z.cols}" min="1" max="20"></div>
+      <div class="field"><label>Rangs (virgule)</label><input id="ez-rows" value="${esc(z.rows.join(', '))}"></div>
+      <div class="field"><label>Ordre</label><input id="ez-order" type="number" value="${z.order_idx}"></div>
+    </div>
+    <div style="margin-top:12px;display:flex;justify-content:flex-end">
+      <button class="btn btn-primary" onclick="saveZoneEdit('${esc(zid)}')">Enregistrer</button>
+    </div>
+  `);
+}
+
+async function saveZoneEdit(zid) {
+  await api(`api/zones/${zid}`, {
+    method: 'PUT',
+    body: JSON.stringify({
+      name: document.getElementById('ez-name').value.trim(),
+      shelf_type: document.getElementById('ez-type').value,
+      cols: Number(document.getElementById('ez-cols').value),
+      rows: document.getElementById('ez-rows').value.split(',').map(s => s.trim()).filter(Boolean),
+      order_idx: Number(document.getElementById('ez-order').value),
+    }),
+  });
+  toast('Clayette mise à jour');
+  await loadPlan();
+  openZonesEditor();
+}
+
+async function deleteZone(zid) {
+  try {
+    await api(`api/zones/${zid}`, { method: 'DELETE' });
+    toast('Zone supprimée');
+    await loadPlan();
+    openZonesEditor();
+  } catch (e) { toast(e.message); }
+}
+
+// ============================================================================
+// 3. AJOUT RAPIDE (PHOTO IA + EAN + FORMULAIRE)
+// ============================================================================
+async function loadZonesForSelect() {
+  const data = await api('api/zones');
+  STATE.zones = data.zones || [];
+  const sel = document.getElementById('w-auto-zone');
+  const cur = sel.value;
+  sel.innerHTML = `<option value="">Non rangée (à placer plus tard)</option>` +
+    STATE.zones.map(z => `<option value="${esc(z.id)}">${esc(z.id)} · ${esc(z.name)}</option>`).join('');
+  if (cur) sel.value = cur;
+}
+
+async function fileToJpegBase64(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = reject; });
+    const maxDim = 1280;
+    const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+    const w = Math.round(img.width * scale);
+    const h = Math.round(img.height * scale);
+    const canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+    return canvas.toDataURL('image/jpeg', 0.86);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function handleLabelFile(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  const stEl = document.getElementById('scan-label-status');
+  const btn = document.getElementById('btn-scan-label');
+  btn.disabled = true;
+  stEl.textContent = '⏳ Compression et analyse de l\'étiquette par Google AI…';
+  try {
+    const b64 = await fileToJpegBase64(file);
+    const res = await api('api/scan/label', { method: 'POST', body: JSON.stringify({ image_base64: b64 }) });
+    if (res.photo_file) {
+      document.getElementById('w-photo-file').value = res.photo_file;
+      document.getElementById('w-photo-preview').src = `./photos/${res.photo_file}`;
+      document.getElementById('w-photo-preview-wrap').style.display = 'flex';
+    }
+    if (res.ok && res.data) {
+      fillWineForm(res.data);
+      stEl.textContent = '✅ Étiquette analysée ! Vérifie les champs ci-dessous puis enregistre.';
+      toast('Étiquette reconnue par IA');
+    } else {
+      stEl.textContent = '⚠️ ' + (res.error || 'Analyse partielle');
+    }
+  } catch (e) {
+    stEl.textContent = '❌ ' + e.message;
+  } finally {
+    btn.disabled = false;
+    input.value = '';
+  }
+}
+
+async function lookupEan() {
+  const ean = document.getElementById('ean-input').value.trim();
+  if (!ean) return;
+  const stEl = document.getElementById('ean-status');
+  stEl.textContent = '⏳ Recherche du code-barres…';
+  try {
+    const res = await api('api/scan/ean', { method: 'POST', body: JSON.stringify({ ean }) });
+    if (res.ok && res.data) {
+      fillWineForm(res.data);
+      stEl.textContent = res.source === 'local'
+        ? '✅ Vin déjà connu dans ta cave — fiche pré-remplie !'
+        : '✅ Trouvé sur Open Food Facts — complète les détails si besoin.';
+    } else {
+      document.getElementById('w-ean').value = ean;
+      stEl.textContent = 'ℹ️ ' + (res.error || 'Inconnu, code EAN reporté dans la fiche.');
+    }
+  } catch (e) {
+    stEl.textContent = '❌ ' + e.message;
+  }
+}
+
+async function toggleBarcodeScanner() {
+  if (!('BarcodeDetector' in window)) {
+    toast('Scanner caméra non supporté par ce navigateur — saisis le code EAN manuellement.');
+    return;
+  }
+  const wrap = document.getElementById('ean-video-wrap');
+  const video = document.getElementById('ean-video');
+  wrap.style.display = 'block';
+  try {
+    STATE.barcodeStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+    video.srcObject = STATE.barcodeStream;
+    await video.play();
+    const detector = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a'] });
+    const tick = async () => {
+      if (!STATE.barcodeStream) return;
+      try {
+        const codes = await detector.detect(video);
+        if (codes.length) {
+          document.getElementById('ean-input').value = codes[0].rawValue;
+          stopBarcodeScanner();
+          lookupEan();
+          return;
+        }
+      } catch {}
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  } catch (e) {
+    toast('Accès caméra refusé : ' + e.message);
+    stopBarcodeScanner();
+  }
+}
+
+function stopBarcodeScanner() {
+  if (STATE.barcodeStream) {
+    STATE.barcodeStream.getTracks().forEach(t => t.stop());
+    STATE.barcodeStream = null;
+  }
+  document.getElementById('ean-video-wrap').style.display = 'none';
+}
+
+function fillWineForm(d) {
+  const set = (id, val) => { if (val !== undefined && val !== null && val !== '') document.getElementById(id).value = val; };
+  set('w-domaine', d.domaine);
+  set('w-cuvee', d.cuvee);
+  set('w-appellation', d.appellation);
+  set('w-region', d.region);
+  set('w-pays', d.pays);
+  set('w-couleur', d.couleur);
+  set('w-millesime', d.millesime);
+  set('w-cepages', d.cepages);
+  set('w-format', d.format_cl);
+  set('w-degre', d.degre_alcool);
+  set('w-prix', d.prix_unitaire);
+  set('w-lieu', d.lieu_achat);
+  set('w-date', d.date_achat);
+  set('w-ap-debut', d.apogee_debut);
+  set('w-ap-fin', d.apogee_fin);
+  set('w-temp-srv', d.temp_service_c);
+  set('w-carafage', d.carafage_min);
+  set('w-accords', d.accords_mets);
+  set('w-ean', d.ean);
+  set('w-notes', d.notes_perso);
+}
+
+function resetWineForm() {
+  document.getElementById('wine-form').reset();
+  document.getElementById('w-id').value = '';
+  document.getElementById('w-photo-file').value = '';
+  document.getElementById('w-photo-preview-wrap').style.display = 'none';
+  document.getElementById('qty-zone-row').style.display = 'grid';
+  document.getElementById('form-title').textContent = '➕ Nouvelle fiche vin';
+}
+
+function editWine(wineId) {
+  const w = STATE.wines.find(x => x.id === wineId);
+  if (!w) return;
+  switchTab('ajouter');
+  resetWineForm();
+  document.getElementById('w-id').value = w.id;
+  document.getElementById('form-title').textContent = `✏️ Modifier : ${w.domaine}`;
+  document.getElementById('qty-zone-row').style.display = 'none';
+  fillWineForm(w);
+  if (w.photo_file) {
+    document.getElementById('w-photo-file').value = w.photo_file;
+    document.getElementById('w-photo-preview').src = `./photos/${w.photo_file}`;
+    document.getElementById('w-photo-preview-wrap').style.display = 'flex';
+  }
+}
+
+async function submitWineForm(ev) {
+  ev.preventDefault();
+  const id = document.getElementById('w-id').value;
+  const payload = {
+    domaine: document.getElementById('w-domaine').value.trim(),
+    cuvee: document.getElementById('w-cuvee').value.trim(),
+    appellation: document.getElementById('w-appellation').value.trim(),
+    region: document.getElementById('w-region').value.trim(),
+    pays: document.getElementById('w-pays').value.trim(),
+    couleur: document.getElementById('w-couleur').value,
+    millesime: document.getElementById('w-millesime').value,
+    cepages: document.getElementById('w-cepages').value.trim(),
+    format_cl: document.getElementById('w-format').value,
+    degre_alcool: document.getElementById('w-degre').value,
+    prix_unitaire: document.getElementById('w-prix').value,
+    lieu_achat: document.getElementById('w-lieu').value.trim(),
+    date_achat: document.getElementById('w-date').value,
+    apogee_debut: document.getElementById('w-ap-debut').value,
+    apogee_fin: document.getElementById('w-ap-fin').value,
+    temp_service_c: document.getElementById('w-temp-srv').value.trim(),
+    carafage_min: document.getElementById('w-carafage').value,
+    accords_mets: document.getElementById('w-accords').value.trim(),
+    ean: document.getElementById('w-ean').value.trim(),
+    photo_file: document.getElementById('w-photo-file').value.trim(),
+    notes_perso: document.getElementById('w-notes').value.trim(),
+    qty: Number(document.getElementById('w-qty').value || 1),
+    auto_zone_id: document.getElementById('w-auto-zone').value,
+  };
+  if (id) {
+    await api(`api/wines/${id}`, { method: 'PUT', body: JSON.stringify(payload) });
+    toast('Fiche vin mise à jour');
+  } else {
+    await api('api/wines', { method: 'POST', body: JSON.stringify(payload) });
+    toast(`✅ ${payload.qty} bouteille(s) ajoutée(s) à la cave`);
+  }
+  resetWineForm();
+  switchTab('inventaire');
+}
+
+// ============================================================================
+// 4. SOMMELIER, APOGÉE & JOURNAL
+// ============================================================================
+function switchSomSub(sub) {
+  ['som', 'ap', 'hist'].forEach(k => {
+    document.getElementById(`sub-tab-${k}`).classList.toggle('active', k === sub);
+  });
+  document.getElementById('som-panel').style.display = sub === 'som' ? 'block' : 'none';
+  document.getElementById('ap-panel').style.display = sub === 'ap' ? 'block' : 'none';
+  document.getElementById('hist-panel').style.display = sub === 'hist' ? 'block' : 'none';
+}
+
+async function askSommelier(preset) {
+  const qEl = document.getElementById('som-query');
+  if (preset) qEl.value = preset;
+  const query = qEl.value.trim();
+  if (!query) return toast('Indique un plat ou une envie');
+  const btn = document.getElementById('btn-som-ask');
+  const resDiv = document.getElementById('som-results');
+  btn.disabled = true;
+  resDiv.innerHTML = `<div class="card muted">🧠 Le sommelier inspecte tes clayettes…</div>`;
+  try {
+    const res = await api('api/sommelier', { method: 'POST', body: JSON.stringify({ query, max_results: 3 }) });
+    if (!res.recommendations || !res.recommendations.length) {
+      resDiv.innerHTML = `<div class="card">${esc(res.markdown || 'Aucune recommandation.')}</div>`;
+      return;
+    }
+    resDiv.innerHTML =
+      (res.conseil_general ? `<div class="card">💬 <i>${esc(res.conseil_general)}</i></div>` : '') +
+      res.recommendations.map((rec, i) => {
+        const w = rec.wine;
+        return `
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+              <div>
+                <h3 style="margin:0">${i+1}. ${esc(w.domaine)} ${w.cuvee ? '· ' + esc(w.cuvee) : ''} ${w.millesime||''}</h3>
+                <div class="muted">${esc(w.couleur)} · ${esc(w.appellation||'')} · <b>${w.qty_in_stock} btl en stock</b></div>
+              </div>
+              <button class="btn btn-sm btn-primary" onclick="STATE.wines=STATE.wines.length?STATE.wines:[];openConsumeModal(${w.id})">🍷 Ouvrir</button>
+            </div>
+            <p style="margin:8px 0">${esc(rec.raison)}</p>
+            <div class="badges">
+              <span class="badge">📍 ${esc((w.slots_labels||['Non rangée']).join(', '))}</span>
+              <span class="badge">🌡️ ${esc(rec.temp_service)}</span>
+              <span class="badge">⏳ Carafage : ${esc(rec.carafage)}</span>
+            </div>
+          </div>`;
+      }).join('');
+  } catch (e) {
+    resDiv.innerHTML = `<div class="card">❌ ${esc(e.message)}</div>`;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function loadApogeeCalendar() {
+  const data = await api('api/wines?status=in_stock&sort=apogee');
+  STATE.wines = data.wines || [];
+  const groups = [
+    ['a_boire_vite', '⏳ À boire vite (fin de fenêtre)'],
+    ['passee', '⚠️ Déclin / À vérifier'],
+    ['apogee', '✅ À l\'apogée (prêtes à boire)'],
+    ['trop_jeune', '🌱 En garde (patienter)'],
+    ['inconnu', '❔ Apogée non renseignée'],
+  ];
+  const el = document.getElementById('ap-panel');
+  if (!STATE.wines.length) {
+    el.innerHTML = `<div class="card empty">Aucune bouteille en stock pour le calendrier d'apogée.</div>`;
+    return;
+  }
+  el.innerHTML = groups.map(([code, title]) => {
+    const items = STATE.wines.filter(w => w.apogee_status === code);
+    if (!items.length) return '';
+    return `<div class="card"><h3>${title} (${items.length})</h3>
+      ${items.map(w => `
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid rgba(255,255,255,0.05)">
+          <div><b>${esc(w.domaine)}</b> ${w.millesime||''} <span class="muted">· ${w.qty_in_stock} btl · ${esc((w.slots_labels||[])[0]||'')}</span></div>
+          <span class="badge b-ap-${code}">${esc(w.apogee_label)}</span>
+        </div>`).join('')}
+    </div>`;
+  }).join('');
+}
+
+async function loadHistory() {
+  const data = await api('api/history');
+  const hist = data.history || [];
+  const el = document.getElementById('hist-panel');
+  if (!hist.length) {
+    el.innerHTML = `<div class="card empty">Aucune dégustation enregistrée pour l'instant.</div>`;
+    return;
+  }
+  el.innerHTML = hist.map(h => `
+    <div class="card">
+      <div style="display:flex;justify-content:space-between">
+        <b>${h.status === 'gifted' ? '🎁' : '🍷'} ${esc(h.domaine)} ${h.cuvee ? '· ' + esc(h.cuvee) : ''} ${h.millesime||''}</b>
+        <span class="muted">${esc((h.consumed_at||'').slice(0,10))}</span>
+      </div>
+      <div class="muted">${esc(h.couleur)} · ${esc(h.appellation||'')} ${h.tasting_rating ? ' · ' + '★'.repeat(h.tasting_rating) : ''}</div>
+      ${h.tasting_with ? `<div class="muted">👥 ${esc(h.tasting_with)}</div>` : ''}
+      ${h.tasting_notes ? `<div style="margin-top:4px;font-size:13px">${esc(h.tasting_notes)}</div>` : ''}
+    </div>`).join('');
+}
+
+// ============================================================================
+// 5. CLIMAT & RÉGLAGES
+// ============================================================================
+async function loadEnv() {
+  const days = document.getElementById('env-days').value;
+  const [env, sensors] = await Promise.all([
+    api(`api/env?days=${days}`),
+    api('api/ha/sensors').catch(() => ({ temperature: [], humidity: [], door: [] })),
+  ]);
+  const live = env.live || {};
+  const s = env.settings || {};
+
+  document.getElementById('env-kpis').innerHTML = `
+    <div class="kpi"><div class="lbl">Température</div><div class="val">${live.temp_c !== null ? live.temp_c + ' °C' : '—'}</div>
+      <div class="sub">Cible ${s.temp_min}–${s.temp_max} °C</div></div>
+    <div class="kpi"><div class="lbl">Humidité</div><div class="val">${live.humidity_pct !== null ? live.humidity_pct + ' %' : '—'}</div>
+      <div class="sub">Cible ${s.humidity_min}–${s.humidity_max} %</div></div>
+    <div class="kpi"><div class="lbl">Point de rosée</div><div class="val">${live.dew_point_c !== null ? live.dew_point_c + ' °C' : '—'}</div>
+      <div class="sub">Risque condensation si T° ≤ rosée</div></div>
+    <div class="kpi"><div class="lbl">Porte cave</div><div class="val">${live.door_open === null ? '—' : (live.door_open ? 'Ouverte' : 'Fermée')}</div>
+      <div class="sub">${live.door_entity ? esc(live.door_entity) : 'Non raccordée'}</div></div>
+  `;
+
+  const banner = document.getElementById('env-banner');
+  if (!live.configured) {
+    banner.style.display = 'block';
+    banner.innerHTML = '⏳ <b>Sonde T°/humidité non encore raccordée :</b> dès que ton capteur est appairé dans Home Assistant, choisis-le dans la liste ci-dessous.';
+  } else if (live.alert_active) {
+    banner.style.display = 'block';
+    banner.innerHTML = '🚨 <b>Alerte climat active :</b> ' + esc((live.alerts || []).join(' · '));
+  } else {
+    banner.style.display = 'none';
+  }
+
+  const fillSel = (id, list, current) => {
+    const sel = document.getElementById(id);
+    sel.innerHTML = '<option value="">— Aucun —</option>' +
+      list.map(x => `<option value="${esc(x.entity_id)}" ${x.entity_id===current?'selected':''}>${esc(x.name)} (${esc(x.state)} ${esc(x.unit)})</option>`).join('');
+    if (current && !list.some(x => x.entity_id === current)) {
+      sel.innerHTML += `<option value="${esc(current)}" selected>${esc(current)}</option>`;
+    }
+  };
+  fillSel('cfg-temp-entity', sensors.temperature || [], s.temp_entity);
+  fillSel('cfg-hum-entity', sensors.humidity || [], s.humidity_entity);
+  fillSel('cfg-door-entity', sensors.door || [], s.door_entity);
+
+  document.getElementById('cfg-tmin').value = s.temp_min;
+  document.getElementById('cfg-tmax').value = s.temp_max;
+  document.getElementById('cfg-hmin').value = s.humidity_min;
+  document.getElementById('cfg-hmax').value = s.humidity_max;
+
+  drawEnvChart(env.readings || []);
+}
+
+function drawEnvChart(readings) {
+  const svg = document.getElementById('env-chart');
+  const leg = document.getElementById('env-chart-legend');
+  if (!readings.length) {
+    svg.innerHTML = `<text x="300" y="95" text-anchor="middle" fill="#9ca3af" font-size="13">En attente de mesures (échantillonnage automatique toutes les 10 min)</text>`;
+    leg.textContent = '';
+    return;
+  }
+  const W = 600, H = 180, P = 24;
+  const temps = readings.map(r => r.temp_c).filter(v => v !== null);
+  const hums = readings.map(r => r.humidity_pct).filter(v => v !== null);
+  const tMin = Math.min(...(temps.length ? temps : [10]), 8);
+  const tMax = Math.max(...(temps.length ? temps : [16]), 20);
+  const pts = (arr, minV, maxV) => readings.map((r, i) => {
+    const val = arr(r);
+    if (val === null) return null;
+    const x = P + (i / Math.max(1, readings.length - 1)) * (W - 2 * P);
+    const y = H - P - ((val - minV) / Math.max(0.1, maxV - minV)) * (H - 2 * P);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).filter(Boolean).join(' ');
+
+  const tPoly = pts(r => r.temp_c, tMin, tMax);
+  const hPoly = pts(r => r.humidity_pct, 20, 100);
+  svg.innerHTML = `
+    <line x1="${P}" y1="${H-P}" x2="${W-P}" y2="${H-P}" stroke="rgba(255,255,255,0.12)"/>
+    ${hPoly ? `<polyline fill="none" stroke="#38bdf8" stroke-width="2" points="${hPoly}"/>` : ''}
+    ${tPoly ? `<polyline fill="none" stroke="#f59e0b" stroke-width="2.5" points="${tPoly}"/>` : ''}
+  `;
+  leg.innerHTML = `🟠 Température (${tMin.toFixed(1)}–${tMax.toFixed(1)} °C) · 🔵 Humidité (20–100 %) · ${readings.length} point(s)`;
+}
+
+async function saveEnvConfig() {
+  await api('api/env/config', {
+    method: 'PUT',
+    body: JSON.stringify({
+      temp_entity: document.getElementById('cfg-temp-entity').value,
+      humidity_entity: document.getElementById('cfg-hum-entity').value,
+      door_entity: document.getElementById('cfg-door-entity').value,
+      temp_min: Number(document.getElementById('cfg-tmin').value),
+      temp_max: Number(document.getElementById('cfg-tmax').value),
+      humidity_min: Number(document.getElementById('cfg-hmin').value),
+      humidity_max: Number(document.getElementById('cfg-hmax').value),
+    }),
+  });
+  toast('Capteurs & seuils synchronisés avec Home Assistant');
+  loadEnv(); loadStatus();
+}
+
+async function importJsonBackup(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  try {
+    const txt = await file.text();
+    const data = JSON.parse(txt);
+    const res = await api('api/import/json', { method: 'POST', body: JSON.stringify(data) });
+    toast(`✅ ${res.imported} fiche(s) importée(s)`);
+    loadStatus(); loadWines();
+  } catch (e) { toast('❌ Import invalide : ' + e.message); }
+  input.value = '';
+}
+
+// ============================================================================
+// INIT & ÉVÉNEMENTS FILTRES
+// ============================================================================
+document.getElementById('f-search').addEventListener('input', () => {
+  clearTimeout(window._qTimer);
+  window._qTimer = setTimeout(loadWines, 220);
+});
+document.getElementById('f-sort').addEventListener('change', loadWines);
+document.querySelectorAll('#f-color-chips .chip').forEach(ch => ch.addEventListener('click', () => {
+  document.querySelectorAll('#f-color-chips .chip').forEach(x => x.classList.remove('active'));
+  ch.classList.add('active');
+  STATE.colorFilter = ch.dataset.val;
+  loadWines();
+}));
+document.querySelectorAll('#f-apogee-chips .chip').forEach(ch => ch.addEventListener('click', () => {
+  document.querySelectorAll('#f-apogee-chips .chip').forEach(x => x.classList.remove('active'));
+  ch.classList.add('active');
+  STATE.apogeeFilter = ch.dataset.val;
+  loadWines();
+}));
+
+loadStatus();
+loadWines();
+loadZonesForSelect();
+</script>
+</body>
+</html>

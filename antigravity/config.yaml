@@ -1,0 +1,52 @@
+# ==============================================================================
+# Add-on local Home Assistant : Antigravity IA (CLI & Pont Kaizen)
+# ==============================================================================
+# Architecture 100 % locale et durcie :
+#   - Aucun port publié sur le LAN (bloc `ports:` volontairement omis).
+#   - Terminal Web exclusif via HA Ingress admin-only (ttyd sur port interne 7681)
+#     pour l'authentification initiale Google OAuth et le pilotage interactif.
+#   - Pont HTTP interne Kaizen sur le réseau Docker Supervisor uniquement
+#     (http://fb8f539d-antigravity:9125), protégé par X-Kaizen-Token.
+#   - Données persistantes (jetons OAuth, historique, backups) stockées dans /data.
+# ==============================================================================
+
+name: "Antigravity IA (CLI & Pont Kaizen)"
+description: "Interface Web Chat Frosted Glass & terminal intégré pour Google Antigravity CLI (agy) via HA Ingress admin-only, avec pont interne Kaizen 1-clic (zéro port exposé sur le LAN)."
+version: "1.1.0"
+slug: "antigravity"
+image: "ghcr.io/anthony38110/ha-addon-{arch}-antigravity"
+init: false
+arch:
+  - amd64
+startup: services
+boot: auto
+
+# Interface terminal Web réservée aux administrateurs HA via Ingress uniquement
+ingress: true
+ingress_port: 7681
+ingress_stream: true
+panel_icon: "mdi:robot-outline"
+panel_title: "Antigravity"
+panel_admin: true
+
+# Accès à l'API Supervisor/Core (check_config, reload, todo, notifications Matrix)
+homeassistant_api: true
+
+# Montage en lecture/écriture du dossier de configuration Home Assistant (/homeassistant)
+map:
+  - homeassistant_config:rw
+
+# Aucun bloc `ports:` : exposition LAN volontairement interdite (sécurité).
+
+options:
+  # Modèle par défaut optionnel (vide = modèle sélectionné via `/model` ou défaut Antigravity)
+  default_model: ""
+  # Délai maximal (en secondes) accordé à l'exécution headless d'un chantier Kaizen
+  print_timeout_seconds: 900
+  # Port interne du pont HTTP Kaizen (accessible uniquement sur le réseau Supervisor)
+  bridge_port: 9125
+
+schema:
+  default_model: str?
+  print_timeout_seconds: "int(120,1800)"
+  bridge_port: "int(1024,65535)"

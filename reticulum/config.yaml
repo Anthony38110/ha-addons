@@ -1,0 +1,75 @@
+# ==============================================================================
+# Add-on local Home Assistant : Reticulum & MeshChat (RNode LilyGO T3-S3)
+# ==============================================================================
+# Architecture 100 % locale et durcie :
+#   - Interface Web MeshChat exposée EXCLUSIVEMENT via HA Ingress (port interne 8099,
+#     filtrage IP Nginx restreint à 172.30.32.2 / 127.0.0.1).
+#   - Démon `rnsd` (Transport Node Reticulum) relié au LilyGO T3-S3 (SX1262 868 MHz)
+#     via Wi-Fi TCP KISS (port 7633 sur le LAN privé) ou USB série si configuré.
+#   - Port TCP 4242 (`TCPServerInterface`) optionnel pour raccorder Sideband /
+#     NomadNet sur le LAN ou via Tailscale (trafic Reticulum chiffré E2EE ;
+#     ne jamais rediriger ce port vers Internet).
+# ==============================================================================
+
+name: "Reticulum & MeshChat (RNode)"
+description: "Nœud Transport Reticulum (`rnsd`) et interface Web LXMF MeshChat via HA Ingress, pilotant le LilyGO T3-S3 RNode (SX1262 868 MHz) en Wi-Fi TCP."
+version: "1.0.1"
+slug: "reticulum"
+image: "ghcr.io/anthony38110/ha-addon-{arch}-reticulum"
+init: false
+arch:
+  - amd64
+startup: services
+boot: auto
+usb: true
+
+# Interface Web MeshChat protégée par l'authentification Home Assistant (Ingress)
+ingress: true
+ingress_port: 8099
+ingress_stream: true
+panel_icon: "mdi:radio-tower"
+panel_title: "Reticulum"
+panel_admin: false
+
+# Port TCP Reticulum LAN/Tailscale pour clients externes (Sideband, NomadNet, MeshChat)
+ports:
+  4242/tcp: 4242
+ports_description:
+  4242/tcp: "Serveur TCP Reticulum (LAN / Tailscale uniquement — ne pas exposer sur Internet)"
+
+options:
+  # Mode de connexion au RNode : tcp (Wi-Fi KISS port 7633), serial (/dev/ttyACM*), disabled
+  rnode_mode: "tcp"
+  # IP/hôte du T3-S3 en mode tcp (ex: 192.168.1.100) ou chemin périphérique en mode serial
+  rnode_target: "192.168.1.100"
+  # Fréquence LoRa en Hz (869525000 = sous-bande UE g3, 10 % duty cycle)
+  lora_frequency_hz: 869525000
+  # Largeur de bande LoRa en Hz (125000 standard longue portée)
+  lora_bandwidth_hz: 125000
+  # Puissance TX en dBm (max réglementaire UE sans gain antenne élevé : 14 dBm)
+  lora_txpower_dbm: 14
+  # Spreading Factor LoRa (7 à 12 ; 8 = bon compromis portée / débit 3,12 kbps)
+  lora_spreading_factor: 8
+  # Coding Rate LoRa (5 à 8 pour 4/5 à 4/8)
+  lora_coding_rate: 5
+  # Active le routage Transport Node entre le lien LoRa RNode et le LAN TCP
+  enable_transport: true
+  # Active le serveur TCP Reticulum sur le port 4242 (LAN / Tailscale)
+  enable_tcp_server: true
+  # Nom affiché par défaut lors de la création de l'identité MeshChat
+  display_name: "Home Assistant"
+  # Intervalle d'auto-annonce LoRa en secondes (3600 = 1 h conseillé en 868 MHz, 0 = désactivé)
+  auto_announce_interval_seconds: 3600
+
+schema:
+  rnode_mode: "list(tcp|serial|disabled)"
+  rnode_target: str
+  lora_frequency_hz: "int(863000000,870000000)"
+  lora_bandwidth_hz: "int(7800,500000)"
+  lora_txpower_dbm: "int(0,22)"
+  lora_spreading_factor: "int(7,12)"
+  lora_coding_rate: "int(5,8)"
+  enable_transport: bool
+  enable_tcp_server: bool
+  display_name: str
+  auto_announce_interval_seconds: "int(0,86400)"

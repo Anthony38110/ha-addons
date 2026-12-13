@@ -1,0 +1,52 @@
+# ==============================================================================
+# Add-on local Home Assistant : Cave à Vin (Climadiff)
+# ==============================================================================
+# Architecture 100 % locale et durcie :
+#   - Aucun port publié sur le LAN (bloc `ports:` volontairement omis).
+#   - Accès utilisateur exclusif via HA Ingress (port interne 8097).
+#   - Base SQLite persistante dans /data/cave.db (incluse dans les sauvegardes HA).
+#   - Analyse d'étiquettes & sommelier IA via `ai_task.generate_data` (HA).
+#   - Dossier /media/cave_tmp utilisé uniquement de façon éphémère lors des scans.
+# ==============================================================================
+
+name: "Cave à Vin (Climadiff)"
+description: "Gestion locale complète de la cave à vin : inventaire, plan visuel des clayettes Climadiff, scan photo d'étiquette & sommelier IA, apogée, suivi climat T°/HR."
+version: "1.0.0"
+slug: "cave"
+image: "ghcr.io/anthony38110/ha-addon-{arch}-cave"
+init: false
+arch:
+  - amd64
+startup: services
+boot: auto
+ingress: true
+ingress_port: 8097
+panel_icon: "mdi:bottle-wine"
+panel_title: "Cave à Vin"
+panel_admin: false
+homeassistant_api: true
+map:
+  - media:rw
+
+options:
+  # Entité AI Task Home Assistant utilisée pour le scan d'étiquette et le sommelier
+  ai_task_entity: "ai_task.google_ai_task"
+  # Entités HA pour le suivi physique (configurables aussi directement depuis l'UI)
+  temp_entity: ""
+  humidity_entity: ""
+  door_entity: ""
+  # Seuils climatiques par défaut (armoire à vin tempérée)
+  temp_min: 10.0
+  temp_max: 16.0
+  humidity_min: 55.0
+  humidity_max: 80.0
+
+schema:
+  ai_task_entity: str
+  temp_entity: str?
+  humidity_entity: str?
+  door_entity: str?
+  temp_min: "float(2.0,25.0)"
+  temp_max: "float(5.0,30.0)"
+  humidity_min: "float(20.0,85.0)"
+  humidity_max: "float(40.0,98.0)"
