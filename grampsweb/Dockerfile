@@ -6,7 +6,7 @@
 # Pour mettre à jour : vérifier les notes de version sur gramps-project/gramps-web
 # puis incrémenter le tag ci-dessous et la version dans `config.yaml`.
 # ==============================================================================
-FROM ghcr.io/gramps-project/grampsweb:26.11.3
+FROM ghcr.io/gramps-project/grampsweb:26.12.0
 
 # Script d'amorçage qui lit /data/options.json et redirige toute la persistance
 # (base Gramps, médias, users, index, caches, secret) vers /data/.
