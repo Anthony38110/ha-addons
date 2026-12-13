@@ -7,7 +7,7 @@
 # ==============================================================================
 
 # Étape 1 : compilation du frontend Vue/Vite patché pour HA Ingress
-FROM node:20-bookworm-slim AS build-frontend
+FROM node:26-bookworm-slim AS build-frontend
 
 ARG MESHCHAT_VERSION=v2.4.0
 
