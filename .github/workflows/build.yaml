@@ -30,7 +30,7 @@ jobs:
       addons: ${{ steps.set_matrix.outputs.addons }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 2
 
@@ -75,7 +75,7 @@ jobs:
         addon: ${{ fromJson(needs.detect.outputs.addons) }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Read add-on metadata
         id: meta
