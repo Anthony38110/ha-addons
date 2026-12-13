@@ -1,0 +1,125 @@
+name: Build & Publish HA Add-ons (GHCR)
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      addon:
+        description: "Add-on à construire (ou all)"
+        required: true
+        default: "all"
+        type: choice
+        options:
+          - all
+          - slicer_ad5x
+          - grampsweb
+          - alexa_skill
+  schedule:
+    - cron: "0 4 1 * *"
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    outputs:
+      addons: ${{ steps.set_matrix.outputs.addons }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Detect modified add-ons
+        id: set_matrix
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_ADDON: ${{ inputs.addon }}
+          BEFORE_SHA: ${{ github.event.before }}
+          CUR_SHA: ${{ github.sha }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess
+
+          ALL = ["slicer_ad5x", "grampsweb", "alexa_skill"]
+          ev = os.environ["EVENT_NAME"]
+          inp = os.environ.get("INPUT_ADDON", "all")
+          before = os.environ.get("BEFORE_SHA", "")
+          cur = os.environ.get("CUR_SHA", "")
+
+          if ev == "workflow_dispatch":
+              chosen = ALL if inp == "all" else [inp]
+          elif ev == "schedule" or not before or set(before) == {"0"}:
+              chosen = ALL
+          else:
+              out = subprocess.check_output(["git", "diff", "--name-only", before, cur], text=True)
+              changed = {line.split("/", 1)[0] for line in out.splitlines() if "/" in line}
+              chosen = [a for a in ALL if a in changed]
+
+          print("Selected add-ons:", chosen)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fp:
+              fp.write(f"addons={json.dumps(chosen)}\n")
+          PY
+
+  build:
+    needs: detect
+    if: ${{ fromJson(needs.detect.outputs.addons)[0] != null }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        addon: ${{ fromJson(needs.detect.outputs.addons) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read add-on metadata
+        id: meta
+        env:
+          ADDON: ${{ matrix.addon }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+          addon = os.environ["ADDON"]
+          txt = open(f"{addon}/config.yaml", encoding="utf-8").read()
+          m_ver = re.search(r"^version:\s*["\x27]?([^"\x27\n]+)", txt, re.M)
+          m_img = re.search(r"^image:\s*["\x27]?([^"\x27\n]+)", txt, re.M)
+          assert m_ver and m_img, f"Missing version/image in {addon}/config.yaml"
+          ver = m_ver.group(1).strip()
+          img = m_img.group(1).strip().replace("{arch}", "amd64").lower()
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fp:
+              fp.write(f"version={ver}\n")
+              fp.write(f"image={img}\n")
+          PY
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push amd64 image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./${{ matrix.addon }}
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}
+            ${{ steps.meta.outputs.image }}:latest
+          cache-from: type=gha,scope=${{ matrix.addon }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.addon }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/Anthony38110/ha-addons
+            org.opencontainers.image.title=${{ matrix.addon }}
+            io.hass.type=addon
+            io.hass.arch=amd64
+            io.hass.version=${{ steps.meta.outputs.version }}

@@ -1,0 +1,709 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Slicer 3D · FlashForge AD5X</title>
+  <style>
+    :root {
+      color-scheme: dark light;
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card-2: #0b1220;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #f97316;
+      --accent-2: #ea580c;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+      --teal: #14b8a6;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f1f5f9;
+        --card: #ffffff;
+        --card-2: #f8fafc;
+        --border: #cbd5e1;
+        --text: #0f172a;
+        --muted: #475569;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+      padding: 16px;
+    }
+    .wrap { max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+    }
+    .header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .title { font-size: 1.25rem; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.85rem;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--card-2);
+      border: 1px solid var(--border);
+    }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+    .dot.ok { background: var(--ok); }
+    .dot.busy { background: var(--warn); }
+    .dot.err { background: var(--err); }
+    h2 { font-size: 1rem; margin: 0 0 12px 0; display: flex; align-items: center; gap: 8px; }
+    .dropzone {
+      border: 2px dashed var(--border);
+      border-radius: 12px;
+      padding: 22px 14px;
+      text-align: center;
+      background: var(--card-2);
+      cursor: pointer;
+      transition: border-color .15s, background .15s;
+    }
+    .dropzone.drag { border-color: var(--accent); background: rgba(249, 115, 22, 0.08); }
+    .file-list { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+    .file-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 12px;
+      border-radius: 10px;
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      font-size: 0.9rem;
+    }
+    .qty { display: inline-flex; align-items: center; gap: 6px; }
+    .qty button, .btn-sm {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 4px 10px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    .slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+    @media (max-width: 680px) { .slots { grid-template-columns: repeat(2, 1fr); } }
+    .slot {
+      background: var(--card-2);
+      border: 2px solid var(--border);
+      border-radius: 12px;
+      padding: 10px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-align: left;
+      color: var(--text);
+    }
+    .slot.selected { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(249,115,22,0.22); }
+    .slot.empty { opacity: 0.45; cursor: not-allowed; }
+    .swatch {
+      width: 24px; height: 24px; border-radius: 50%;
+      border: 2px solid rgba(255,255,255,0.35);
+      flex-shrink: 0;
+    }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+    @media (max-width: 680px) { .grid-2 { grid-template-columns: 1fr; } }
+    label.field { display: flex; flex-direction: column; gap: 5px; font-size: 0.86rem; color: var(--muted); }
+    select, input[type="number"], input[type="text"] {
+      background: var(--card-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 0.92rem;
+    }
+    .toggles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    @media (max-width: 680px) { .toggles { grid-template-columns: 1fr; } }
+    .toggle-box {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      cursor: pointer;
+      font-size: 0.9rem;
+    }
+    .toggle-box input { width: 18px; height: 18px; accent-color: var(--accent); }
+    .fuzzy-panel {
+      margin-top: 12px;
+      padding: 12px;
+      border-radius: 10px;
+      background: var(--card-2);
+      border: 1px solid var(--border);
+    }
+    .hidden { display: none !important; }
+    .btn {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      padding: 12px 18px;
+      font-size: 0.96rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+    .btn:hover:not(:disabled) { background: var(--accent-2); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn.secondary { background: var(--card-2); color: var(--text); border: 1px solid var(--border); }
+    .btn.ok { background: #16a34a; }
+    .actions-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+    .preview-box {
+      display: grid;
+      grid-template-columns: 180px 1fr;
+      gap: 16px;
+      align-items: center;
+    }
+    @media (max-width: 640px) { .preview-box { grid-template-columns: 1fr; } }
+    .thumb {
+      width: 100%;
+      max-width: 180px;
+      aspect-ratio: 1;
+      object-fit: contain;
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 6px;
+    }
+    .stats { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+    .stat-pill {
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 0.88rem;
+    }
+    .alert {
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 0.9rem;
+      border: 1px solid var(--border);
+      background: var(--card-2);
+    }
+    .alert.err { border-color: var(--err); color: #fecaca; background: rgba(239,68,68,0.14); }
+    .alert.ok { border-color: var(--ok); color: #bbf7d0; background: rgba(34,197,94,0.14); }
+    @media (prefers-color-scheme: light) {
+      .alert.err { color: #991b1b; }
+      .alert.ok { color: #166534; }
+    }
+    .job-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      font-size: 0.86rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card header">
+      <div class="title">🧩 Slicer 3D · FlashForge AD5X <span style="font-size:0.75rem;color:var(--muted);font-weight:500;">v1.0.2</span></div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span id="printerBadge" class="badge"><span class="dot"></span> Chargement AD5X…</span>
+        <button class="btn-sm" id="refreshBtn" type="button">↻ Actualiser</button>
+      </div>
+    </div>
+
+    <div id="bannerMsg" class="alert hidden"></div>
+
+    <!-- 1. Fichiers STL -->
+    <div class="card">
+      <h2>1. Modèles 3D (.stl, .obj, .3mf)</h2>
+      <div id="dropzone" class="dropzone">
+        <strong>Déposer un ou plusieurs fichiers STL ici</strong><br />
+        <span style="color:var(--muted);font-size:0.86rem;">ou toucher pour choisir depuis le Mac / l'iPhone (max 12 fichiers)</span>
+        <input id="fileInput" type="file" accept=".stl,.obj,.3mf" multiple class="hidden" />
+      </div>
+      <div id="fileList" class="file-list"></div>
+    </div>
+
+    <!-- 2. Choix de la bobine IFS -->
+    <div class="card">
+      <h2>2. Choix de la bobine (Material Station IFS)</h2>
+      <div id="slotsGrid" class="slots"></div>
+    </div>
+
+    <!-- 3. Orientation, Organisation & Paramètres -->
+    <div class="card">
+      <h2>3. Plateau, qualité & parois irrégulières</h2>
+      <div class="toggles" style="margin-bottom:12px;">
+        <label class="toggle-box">
+          <input type="checkbox" id="autoOrient" checked />
+          <div>
+            <strong>Auto-orienter les pièces</strong><br />
+            <span style="color:var(--muted);font-size:0.8rem;">Trouve la face d'appui optimale automatiquement</span>
+          </div>
+        </label>
+        <label class="toggle-box">
+          <input type="checkbox" id="autoArrange" checked />
+          <div>
+            <strong>Organiser en auto sur le plateau</strong><br />
+            <span style="color:var(--muted);font-size:0.8rem;">Centre et espace toutes les pièces / exemplaires (220×220 mm)</span>
+          </div>
+        </label>
+      </div>
+
+      <div class="grid-2">
+        <label class="field">
+          Qualité / hauteur de couche
+          <select id="quality">
+            <option value="0.16mm">0.16 mm — Fin</option>
+            <option value="0.20mm" selected>0.20 mm — Standard (recommandé)</option>
+            <option value="0.24mm">0.24 mm — Rapide / Brouillon</option>
+          </select>
+        </label>
+        <label class="field">
+          Supports automatiques
+          <select id="supports">
+            <option value="none" selected>Aucun support</option>
+            <option value="tree(auto)">Supports arbres (auto)</option>
+            <option value="normal(auto)">Supports classiques (auto)</option>
+          </select>
+        </label>
+        <label class="field">
+          Remplissage (%)
+          <input type="number" id="infillPct" min="0" max="100" step="5" value="15" />
+        </label>
+        <label class="field">
+          Motif de remplissage
+          <select id="infillPattern">
+            <option value="gyroid" selected>Gyroïde (solide & uniforme)</option>
+            <option value="grid">Grille</option>
+            <option value="cubic">Cubique</option>
+            <option value="triangles">Triangles</option>
+          </select>
+        </label>
+        <label class="field">
+          Bordure d'adhérence (Brim)
+          <select id="brim">
+            <option value="auto_brim" selected>Automatique</option>
+            <option value="no_brim">Aucune</option>
+            <option value="outer_only">Extérieure uniquement</option>
+          </select>
+        </label>
+        <label class="field">
+          Nom du job (optionnel)
+          <input type="text" id="jobName" placeholder="Ex. support_cable_ad5x" />
+        </label>
+      </div>
+
+      <!-- Parois irrégulières (Fuzzy Skin) -->
+      <div class="fuzzy-panel">
+        <label class="field">
+          <strong style="color:var(--text);">🌫️ Parois irrégulières (Fuzzy Skin)</strong>
+          <select id="fuzzySkin">
+            <option value="none" selected>Désactivé (parois lisses)</option>
+            <option value="external">Contour extérieur uniquement (recommandé)</option>
+            <option value="allwalls">Tous les murs (extérieurs + intérieurs)</option>
+            <option value="all">Toutes les parois</option>
+          </select>
+        </label>
+        <div id="fuzzyOpts" class="grid-2 hidden" style="margin-top:10px;">
+          <label class="field">
+            Épaisseur de rugosité : <span id="fuzzyThickVal">0.30 mm</span>
+            <input type="range" id="fuzzyThick" min="0.05" max="0.80" step="0.05" value="0.30" />
+          </label>
+          <label class="field">
+            Distance entre points : <span id="fuzzyDistVal">0.80 mm</span>
+            <input type="range" id="fuzzyDist" min="0.20" max="2.00" step="0.05" value="0.80" />
+          </label>
+          <label class="toggle-box" style="grid-column: 1 / -1;">
+            <input type="checkbox" id="fuzzyFirstLayer" />
+            <span>Appliquer aussi sur la première couche (attention à l'adhérence plateau)</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="actions-row">
+        <button id="sliceBtn" class="btn" type="button">⚙️ Trancher et prévisualiser</button>
+      </div>
+    </div>
+
+    <!-- 4. Aperçu & Impression -->
+    <div id="previewCard" class="card hidden">
+      <h2>4. Aperçu du tranchage & envoi AD5X</h2>
+      <div class="preview-box">
+        <img id="thumbImg" class="thumb" alt="Aperçu plateau" />
+        <div>
+          <div style="font-weight:700;font-size:1.05rem;" id="prevTitle"></div>
+          <div id="prevSummary" style="color:var(--muted);font-size:0.86rem;margin-top:4px;"></div>
+          <div class="stats" id="prevStats"></div>
+          <label class="toggle-box" style="margin-top:10px;">
+            <input type="checkbox" id="levelingCheck" />
+            <span>Nivellement automatique du plateau avant impression</span>
+          </label>
+          <div class="actions-row">
+            <button id="printBtn" class="btn ok" type="button">🚀 Imprimer sur l'AD5X</button>
+            <a id="downloadBtn" class="btn secondary" style="text-decoration:none;" download>⬇️ Télécharger .3mf</a>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 5. Historique récent -->
+    <div class="card">
+      <h2>Tranchages récents conservés</h2>
+      <div id="jobsList" class="file-list">
+        <span style="color:var(--muted);font-size:0.88rem;">Aucun tranchage récent.</span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      files: [],        // [{ file, name, size, copies }]
+      printer: null,
+      selectedSlot: 1,
+      currentJob: null,
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function showBanner(msg, type = "") {
+      const el = $("bannerMsg");
+      el.textContent = msg;
+      el.className = "alert" + (type ? " " + type : "");
+      el.classList.remove("hidden");
+    }
+    function hideBanner() {
+      $("bannerMsg").classList.add("hidden");
+    }
+
+    async function fetchPrinter() {
+      try {
+        const r = await fetch("./api/printer");
+        if (!r.ok) throw new Error(await r.text());
+        const p = await r.json();
+        state.printer = p;
+
+        const badge = $("printerBadge");
+        let dotClass = "dot ok";
+        let label = `AD5X · ${p.machine_status}`;
+        if (!p.online) { dotClass = "dot err"; label = "AD5X · Hors ligne"; }
+        else if (p.error) { dotClass = "dot err"; label = "AD5X · Erreur"; }
+        else if (p.printing || p.paused) { dotClass = "dot busy"; label = `AD5X · ${p.machine_status} (${p.print_progress}%)`; }
+        else if (p.machine_status === "ready") { label = `AD5X · Prête (Buse ${p.nozzle_size})`; }
+        badge.innerHTML = `<span class="${dotClass}"></span> ${label}`;
+
+        // Choisir un slot chargé par défaut si le slot courant est vide
+        const currentSlotObj = (p.slots || []).find((s) => s.slot_id === state.selectedSlot);
+        if (!currentSlotObj || !currentSlotObj.has_filament) {
+          const active = (p.slots || []).find((s) => s.slot_id === p.active_slot && s.has_filament);
+          const first = active || (p.slots || []).find((s) => s.has_filament);
+          if (first) state.selectedSlot = first.slot_id;
+        }
+        renderSlots();
+      } catch (err) {
+        showBanner("Impossible de lire l'état de l'AD5X : " + err.message, "err");
+      }
+    }
+
+    function renderSlots() {
+      const grid = $("slotsGrid");
+      const slots = (state.printer && state.printer.slots) || [];
+      grid.innerHTML = "";
+      for (const s of slots) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "slot" + (s.has_filament ? "" : " empty") + (state.selectedSlot === s.slot_id ? " selected" : "");
+        btn.disabled = !s.has_filament;
+        btn.innerHTML = `
+          <span class="swatch" style="background:${s.color}"></span>
+          <div>
+            <div style="font-weight:700;">Slot #${s.slot_id}</div>
+            <div style="font-size:0.84rem;color:var(--muted);">${s.has_filament ? s.material : "Vide"}</div>
+          </div>
+        `;
+        if (s.has_filament) {
+          btn.onclick = () => {
+            state.selectedSlot = s.slot_id;
+            renderSlots();
+          };
+        }
+        grid.appendChild(btn);
+      }
+    }
+
+    async function addFiles(fileList) {
+      for (const f of fileList) {
+        const lower = f.name.toLowerCase();
+        if (!lower.endsWith(".stl") && !lower.endsWith(".obj") && !lower.endsWith(".3mf")) {
+          showBanner(`Format ignoré (${f.name}) : seuls STL, OBJ et 3MF sont acceptés.`, "err");
+          continue;
+        }
+        if (state.files.length >= 12) break;
+        if (state.files.some((x) => x.name === f.name)) continue;
+        // Lecture immédiate en mémoire pour contourner le bug Safari/iOS WebKit
+        // (FormData qui envoie un corps vide avec les fichiers iCloud ou via HA Ingress).
+        try {
+          const buf = await f.arrayBuffer();
+          if (!buf || buf.byteLength === 0) {
+            showBanner(`Le fichier "${f.name}" est vide ou non téléchargé localement (iCloud). Télécharge-le sur l'appareil puis réessaie.`, "err");
+            continue;
+          }
+          state.files.push({ name: f.name, size: buf.byteLength, bytes: new Uint8Array(buf), copies: 1 });
+        } catch (err) {
+          showBanner(`Impossible de lire "${f.name}" (fichier iCloud non téléchargé ?) : ${err.message}`, "err");
+        }
+      }
+      renderFiles();
+    }
+
+    function renderFiles() {
+      const list = $("fileList");
+      list.innerHTML = "";
+      for (let i = 0; i < state.files.length; i++) {
+        const item = state.files[i];
+        const row = document.createElement("div");
+        row.className = "file-row";
+        row.innerHTML = `
+          <div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+            <strong>${item.name}</strong>
+            <span style="color:var(--muted);">(${(item.size / 1024).toFixed(0)} Ko)</span>
+          </div>
+          <div class="qty">
+            <button type="button" data-act="dec">−</button>
+            <span>×${item.copies}</span>
+            <button type="button" data-act="inc">+</button>
+            <button type="button" data-act="del">✕</button>
+          </div>
+        `;
+        row.querySelector('[data-act="dec"]').onclick = () => { item.copies = Math.max(1, item.copies - 1); renderFiles(); };
+        row.querySelector('[data-act="inc"]').onclick = () => { item.copies = Math.min(20, item.copies + 1); renderFiles(); };
+        row.querySelector('[data-act="del"]').onclick = () => { state.files.splice(i, 1); renderFiles(); };
+        list.appendChild(row);
+      }
+    }
+
+    function renderPreview(job) {
+      state.currentJob = job;
+      $("previewCard").classList.remove("hidden");
+      $("prevTitle").textContent = `${job.file_name} (Slot #${job.slot_id} · ${job.material})`;
+      $("prevSummary").textContent = job.settings_summary || "";
+      $("thumbImg").src = job.thumbnail_b64 ? `data:image/png;base64,${job.thumbnail_b64}` : "";
+      $("thumbImg").style.display = job.thumbnail_b64 ? "block" : "none";
+      $("prevStats").innerHTML = `
+        <span class="stat-pill">⏱️ ${job.duration_text || "?"}</span>
+        <span class="stat-pill">⚖️ ${job.weight_g || 0} g</span>
+        <span class="stat-pill">📏 ${job.length_m || 0} m</span>
+        <span class="stat-pill">🥞 ${job.layers || "?"} couches</span>
+      `;
+      $("downloadBtn").href = `./api/jobs/${job.job_id}/download`;
+    }
+
+    async function refreshJobs() {
+      try {
+        const r = await fetch("./api/jobs");
+        if (!r.ok) return;
+        const data = await r.json();
+        const box = $("jobsList");
+        const jobs = data.jobs || [];
+        if (!jobs.length) {
+          box.innerHTML = '<span style="color:var(--muted);font-size:0.88rem;">Aucun tranchage récent.</span>';
+          return;
+        }
+        box.innerHTML = "";
+        for (const j of jobs) {
+          const row = document.createElement("div");
+          row.className = "job-row";
+          row.innerHTML = `
+            <div>
+              <strong>${j.file_name}</strong> · Slot #${j.slot_id} (${j.material}) · ⏱️ ${j.duration_text} · ⚖️ ${j.weight_g} g<br />
+              <span style="color:var(--muted);font-size:0.8rem;">${j.settings_summary || ""}</span>
+            </div>
+            <div class="qty">
+              <button type="button" class="btn-sm" data-act="load">Charger</button>
+              <button type="button" class="btn-sm" data-act="del">🗑️</button>
+            </div>
+          `;
+          row.querySelector('[data-act="load"]').onclick = async () => {
+            const detail = await (await fetch(`./api/jobs/${j.job_id}`)).json();
+            state.selectedSlot = detail.slot_id || state.selectedSlot;
+            renderSlots();
+            renderPreview(detail);
+            $("previewCard").scrollIntoView({ behavior: "smooth" });
+          };
+          row.querySelector('[data-act="del"]').onclick = async () => {
+            await fetch(`./api/jobs/${j.job_id}`, { method: "DELETE" });
+            refreshJobs();
+          };
+          box.appendChild(row);
+        }
+      } catch (e) {}
+    }
+
+    // Dropzone & événements UI
+    $("dropzone").onclick = () => $("fileInput").click();
+    $("fileInput").onchange = async (e) => { await addFiles(e.target.files); e.target.value = ""; };
+    $("dropzone").ondragover = (e) => { e.preventDefault(); $("dropzone").classList.add("drag"); };
+    $("dropzone").ondragleave = () => $("dropzone").classList.remove("drag");
+    $("dropzone").ondrop = async (e) => {
+      e.preventDefault();
+      $("dropzone").classList.remove("drag");
+      await addFiles(e.dataTransfer.files);
+    };
+
+    $("fuzzySkin").onchange = () => {
+      const active = $("fuzzySkin").value !== "none";
+      $("fuzzyOpts").classList.toggle("hidden", !active);
+    };
+    $("fuzzyThick").oninput = () => { $("fuzzyThickVal").textContent = `${Number($("fuzzyThick").value).toFixed(2)} mm`; };
+    $("fuzzyDist").oninput = () => { $("fuzzyDistVal").textContent = `${Number($("fuzzyDist").value).toFixed(2)} mm`; };
+    $("refreshBtn").onclick = fetchPrinter;
+
+    $("sliceBtn").onclick = async () => {
+      hideBanner();
+      if (!state.files.length) {
+        showBanner("Ajoute d'abord au moins un fichier .stl.", "err");
+        return;
+      }
+      const btn = $("sliceBtn");
+      btn.disabled = true;
+      btn.textContent = "⏳ Initialisation de l'envoi…";
+      try {
+        const copiesMap = {};
+        for (const item of state.files) {
+          copiesMap[item.name] = item.copies;
+        }
+        const opts = {
+          slot_id: state.selectedSlot,
+          quality: $("quality").value,
+          infill_pct: Number($("infillPct").value),
+          infill_pattern: $("infillPattern").value,
+          supports: $("supports").value,
+          brim: $("brim").value,
+          auto_orient: $("autoOrient").checked,
+          auto_arrange: $("autoArrange").checked,
+          fuzzy_skin: $("fuzzySkin").value,
+          fuzzy_skin_thickness: Number($("fuzzyThick").value),
+          fuzzy_skin_point_distance: Number($("fuzzyDist").value),
+          fuzzy_skin_first_layer: $("fuzzyFirstLayer").checked,
+          copies_map: copiesMap,
+          job_name: $("jobName").value.trim(),
+        };
+
+        // 1. Initialisation session d'upload binaire par tranches
+        const initResp = await fetch("./api/upload/init", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "{}",
+        });
+        if (!initResp.ok) throw new Error(await initResp.text());
+        const { upload_id, chunk_size } = await initResp.json();
+        const CHUNK_SIZE = chunk_size || (4 * 1024 * 1024);
+
+        // 2. Envoi des octets par tranches (application/octet-stream, sans FormData)
+        for (let fi = 0; fi < state.files.length; fi++) {
+          const item = state.files[fi];
+          const totalBytes = item.bytes.byteLength;
+          let chunkIdx = 0;
+          for (let offset = 0; offset < totalBytes; offset += CHUNK_SIZE) {
+            const sliceBytes = item.bytes.subarray(offset, offset + CHUNK_SIZE);
+            const pct = Math.min(100, Math.round(((offset + sliceBytes.byteLength) / totalBytes) * 100));
+            btn.textContent = `⏳ Envoi fichier ${fi + 1}/${state.files.length} (${pct} %)…`;
+            const upResp = await fetch(`./api/upload/${upload_id}/chunk`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/octet-stream",
+                "X-File-Index": String(fi),
+                "X-File-Name": encodeURIComponent(item.name),
+                "X-Chunk-Index": String(chunkIdx),
+              },
+              body: sliceBytes,
+            });
+            if (!upResp.ok) throw new Error(await upResp.text());
+            chunkIdx++;
+          }
+        }
+
+        // 3. Lancement du tranchage OrcaSlicer via JSON
+        btn.textContent = "⏳ Tranchage OrcaSlicer en cours…";
+        const resp = await fetch("./api/slice", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ upload_id, options: opts }),
+        });
+        if (!resp.ok) throw new Error(await resp.text());
+        const job = await resp.json();
+        renderPreview(job);
+        refreshJobs();
+        showBanner(`Tranchage terminé : ${job.file_name} (${job.duration_text}, ${job.weight_g} g).`, "ok");
+      } catch (err) {
+        showBanner("Erreur de tranchage : " + err.message, "err");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "⚙️ Trancher et prévisualiser";
+      }
+    };
+
+    $("printBtn").onclick = async () => {
+      if (!state.currentJob) return;
+      const job = state.currentJob;
+      const ok = confirm(
+        `Envoyer et démarrer l'impression de "${job.file_name}" sur l'AD5X ?\n` +
+        `Bobine : Slot #${state.selectedSlot} (${job.material}) · Durée estimée : ${job.duration_text}`
+      );
+      if (!ok) return;
+
+      const btn = $("printBtn");
+      btn.disabled = true;
+      btn.textContent = "⏳ Envoi vers l'AD5X…";
+      try {
+        const resp = await fetch("./api/print", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            job_id: job.job_id,
+            slot_id: state.selectedSlot,
+            leveling: $("levelingCheck").checked,
+          }),
+        });
+        if (!resp.ok) throw new Error(await resp.text());
+        const res = await resp.json();
+        showBanner(`Impression lancée sur l'AD5X : ${res.file_name} (Slot #${res.slot_id}).`, "ok");
+        fetchPrinter();
+      } catch (err) {
+        showBanner("Échec du lancement : " + err.message, "err");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "🚀 Imprimer sur l'AD5X";
+      }
+    };
+
+    fetchPrinter();
+    refreshJobs();
+  </script>
+</body>
+</html>

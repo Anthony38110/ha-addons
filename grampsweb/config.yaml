@@ -1,0 +1,48 @@
+# ==============================================================================
+# Add-on local Home Assistant : Gramps Web (Généalogie Familiale)
+# ==============================================================================
+# Architecture 100 % locale et durcie (modèle Tuwunel / Cave à Vin) :
+#   - Aucun port publié sur le LAN (bloc `ports:` volontairement omis).
+#   - Joignable uniquement en interne sur le réseau Docker Supervisor :
+#     http://local-grampsweb:5000
+#   - Exposition HTTPS distante via le tunnel Cloudflare `homeassistant`
+#     (https://gramps.example.org) + géo-blocage WAF France.
+#   - Persistance intégrale sous `/data` (base SQLite Gramps, médias,
+#     utilisateurs, index de recherche, vignettes, secret Flask) afin d'être
+#     incluse automatiquement dans les sauvegardes chiffrées HA + Google Drive.
+#   - Profil sobre RAM/CPU adapté à l'Intel N100 (2 workers Gunicorn,
+#     télémétrie désactivée, pas d'IA/Celery lourd par défaut).
+# ==============================================================================
+
+name: "Gramps Web (Généalogie)"
+description: "Serveur généalogique auto-hébergé Gramps Web (arbre familial, archives, actes, cartes et synchronisation Gramps Desktop)."
+version: "1.0.0"
+slug: "grampsweb"
+image: "ghcr.io/anthony38110/ha-addon-{arch}-grampsweb"
+init: false
+arch:
+  - amd64
+startup: services
+boot: auto
+
+options:
+  # Nom affiché de l'arbre unique géré par l'instance (ou "*" pour multi-arbres)
+  tree_name: "Famille"
+  # URL publique canonique (utilisée pour les liens, redirections et CORS)
+  base_url: "https://gramps.example.org"
+  # Nombre de workers Gunicorn (2 suffit amplement pour un foyer et limite la RAM à ~200-300 Mo)
+  gunicorn_workers: 2
+  # Délai max (secondes) pour les imports GEDCOM ou générations de rapports
+  gunicorn_timeout: 180
+  # Désactive l'inscription libre sur Internet (l'administrateur invite la famille)
+  disable_registration: true
+  # Nombre de proxys inverses de confiance (Cloudflare + Cloudflared = 2)
+  proxy_fix_x_for: 2
+
+schema:
+  tree_name: str
+  base_url: url
+  gunicorn_workers: "int(1,4)"
+  gunicorn_timeout: "int(60,600)"
+  disable_registration: bool
+  proxy_fix_x_for: "int(0,5)"

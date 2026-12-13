@@ -1,0 +1,43 @@
+# ==============================================================================
+# Add-on local Home Assistant : Slicer 3D · FlashForge AD5X
+# ==============================================================================
+# Architecture 100 % locale et durcie :
+#   - Aucun port publié sur le LAN (bloc `ports:` volontairement omis).
+#   - Accès utilisateur exclusif via HA Ingress (port interne 8098).
+#   - Tranchage headless via OrcaSlicer CLI v2.5.3 avec profils AD5X.
+#   - Lecture en direct des 4 bobines Material Station (IFS) via API Supervisor.
+#   - Envoi vers l'AD5X via l'intégration `flashforge` déjà appairée dans HA
+#     (aucun Check Code stocké dans l'add-on).
+# ==============================================================================
+
+name: "Slicer 3D · FlashForge AD5X"
+description: "Tranchage STL headless local (OrcaSlicer CLI) et impression 1-clic sur FlashForge AD5X : choix de la bobine IFS, auto-orientation, auto-organisation plateau et parois irrégulières (Fuzzy Skin)."
+version: "1.0.2"
+slug: "slicer_ad5x"
+image: "ghcr.io/anthony38110/ha-addon-{arch}-slicer-ad5x"
+init: false
+arch:
+  - amd64
+startup: services
+boot: auto
+ingress: true
+ingress_port: 8098
+# Autorise le streaming POST à travers HA Ingress (évite la limite tampon de 16 Mo du proxy Supervisor)
+ingress_stream: true
+panel_icon: "mdi:printer-3d-nozzle"
+panel_title: "Slicer AD5X"
+panel_admin: false
+homeassistant_api: true
+
+options:
+  # Identifiant d'entrée de configuration de l'intégration `flashforge` dans HA
+  flashforge_entry_id: ""
+  # Nombre maximal de jobs slicés conservés dans /data/jobs
+  max_jobs_kept: 10
+  # Délai maximal (en secondes) accordé à un tranchage OrcaSlicer CLI
+  slice_timeout_seconds: 180
+
+schema:
+  flashforge_entry_id: str?
+  max_jobs_kept: "int(1,50)"
+  slice_timeout_seconds: "int(30,600)"
