@@ -3,7 +3,7 @@
 # date de construction de l'add-on (27/11/2026). Mettre à jour volontairement ici
 # après lecture des notes de version.
 FROM ghcr.io/matrix-construct/tuwunel:v2.1.0 AS tuwunel_src
-FROM alpine:3.21
+FROM alpine:3.25
 
 RUN apk add --no-cache jq ca-certificates
 
