@@ -28,7 +28,7 @@ RUN python3 /tmp/patch_ingress.py /src \
     && npm run build-frontend
 
 # Étape 2 : runtime Python allégé (rnsd + LXMF + MeshChat + Nginx Ingress)
-FROM python:3.11-slim-bookworm
+FROM python:3.15-slim-bookworm
 
 ENV DEBIAN_FRONTEND=noninteractive \
     TZ=Europe/Paris \
