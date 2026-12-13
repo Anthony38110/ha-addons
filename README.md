@@ -14,6 +14,5 @@ Dépôt d'add-ons Home Assistant pré-compilés (`amd64`) et publiés automatiqu
 | --- | --- | --- |
 | `slicer_ad5x` | OrcaSlicer CLI headless & envoi 1-clic vers FlashForge AD5X | HA Ingress (`:8098`) |
 | `grampsweb` | Serveur généalogique Gramps Web sobre (`2` workers, sans Redis/Celery) | Réseau interne (`:5000`) |
-| `alexa_skill` | Passerelle Alexa Skill pour Music Assistant (sans port LAN exposé) | Réseau interne (`:5000`) |
 
 > Toutes les données persistantes et secrets restent exclusivement stockés localement dans `/data` et les options Supervisor de votre instance Home Assistant.

@@ -12,7 +12,3 @@ updates:
     directory: "/grampsweb"
     schedule:
       interval: "weekly"
-  - package-ecosystem: "docker"
-    directory: "/alexa_skill"
-    schedule:
-      interval: "weekly"

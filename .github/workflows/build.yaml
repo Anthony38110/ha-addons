@@ -15,7 +15,6 @@ on:
           - all
           - slicer_ad5x
           - grampsweb
-          - alexa_skill
   schedule:
     - cron: "0 4 1 * *"
 
@@ -45,7 +44,7 @@ jobs:
           python3 - <<'PY'
           import json, os, subprocess
 
-          ALL = ["slicer_ad5x", "grampsweb", "alexa_skill"]
+          ALL = ["slicer_ad5x", "grampsweb"]
           ev = os.environ["EVENT_NAME"]
           inp = os.environ.get("INPUT_ADDON", "all")
           before = os.environ.get("BEFORE_SHA", "")
@@ -58,11 +57,8 @@ jobs:
           else:
               out = subprocess.check_output(["git", "diff", "--name-only", before, cur], text=True)
               lines = out.splitlines()
-              if ".github/workflows/build.yaml" in lines:
-                  chosen = ALL
-              else:
-                  changed = {line.split("/", 1)[0] for line in lines if "/" in line}
-                  chosen = [a for a in ALL if a in changed]
+              changed = {line.split("/", 1)[0] for line in lines if "/" in line}
+              chosen = [a for a in ALL if a in changed]
 
           print("Selected add-ons:", chosen)
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fp:
