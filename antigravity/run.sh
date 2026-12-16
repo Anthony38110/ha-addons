@@ -96,12 +96,15 @@ fi
 #   2. Configurer le serveur MCP Home Assistant (`http://supervisor/core/api/mcp`) dans
 #      `/data/home/.gemini/config/mcp_config.json` via SUPERVISOR_TOKEN (en mémoire, chmod 600,
 #      jamais affiché ni versionné dans Git).
-SETTINGS_FILE="${SETTINGS_FILE}" MCP_CONF_FILE="${MCP_CONF_DIR}/mcp_config.json" python3 - <<'PY'
+#   3. Enregistrer le hook PreToolUse `webui-interactive-permissions` dans
+#      `/data/home/.gemini/config/hooks.json` (actif uniquement en WebUI).
+SETTINGS_FILE="${SETTINGS_FILE}" MCP_CONF_FILE="${MCP_CONF_DIR}/mcp_config.json" HOOKS_FILE="${MCP_CONF_DIR}/hooks.json" python3 - <<'PY'
 import json
 import os
 
 settings_path = os.environ["SETTINGS_FILE"]
 mcp_path = os.environ["MCP_CONF_FILE"]
+hooks_path = os.environ["HOOKS_FILE"]
 
 try:
     with open(settings_path, "r", encoding="utf-8") as fp:
@@ -180,6 +183,38 @@ if sup_tok:
         json.dump(mcp_cfg, fp, ensure_ascii=False, indent=2)
     os.chmod(tmp_m, 0o600)
     os.replace(tmp_m, mcp_path)
+
+# Enregistrement idempotent du hook PreToolUse WebUI (sans écraser d'autres hooks)
+try:
+    with open(hooks_path, "r", encoding="utf-8") as fp:
+        hooks_cfg = json.load(fp)
+    if not isinstance(hooks_cfg, dict):
+        hooks_cfg = {}
+except Exception:
+    hooks_cfg = {}
+
+desired_hook = {
+    "enabled": True,
+    "PreToolUse": [
+        {
+            "matcher": "*",
+            "hooks": [
+                {
+                    "type": "command",
+                    "command": "python3 /usr/local/bin/webui_perm_hook.py",
+                    "timeout": 210,
+                }
+            ],
+        }
+    ],
+}
+if hooks_cfg.get("webui-interactive-permissions") != desired_hook:
+    hooks_cfg["webui-interactive-permissions"] = desired_hook
+    tmp_h = hooks_path + ".tmp"
+    with open(tmp_h, "w", encoding="utf-8") as fp:
+        json.dump(hooks_cfg, fp, ensure_ascii=False, indent=2)
+    os.chmod(tmp_h, 0o600)
+    os.replace(tmp_h, hooks_path)
 PY
 
 CONFIG_DIR="/homeassistant"

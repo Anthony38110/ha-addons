@@ -13,9 +13,11 @@ Sécurité :
 """
 
 import datetime
+import hmac
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import threading
@@ -39,6 +41,8 @@ STATIC_INDEX = (
 
 DEFAULT_MODEL = os.environ.get("KAIZEN_AGY_MODEL", "").strip()
 PRINT_TIMEOUT = int(os.environ.get("KAIZEN_AGY_TIMEOUT", "900") or "900")
+PERM_REQUEST_TIMEOUT = int(os.environ.get("ANTIGRAVITY_WEBUI_PERM_TIMEOUT", "180") or "180")
+INTERNAL_PERM_TOKEN = secrets.token_hex(32)
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[a-zA-Z]")
 AUTH_ERR_RE = re.compile(
@@ -47,11 +51,60 @@ AUTH_ERR_RE = re.compile(
 )
 
 SESSIONS_LOCK = threading.Lock()
+SETTINGS_LOCK = threading.Lock()
 PROCS_LOCK = threading.Lock()
+STREAMS_LOCK = threading.Lock()
+PERMS_LOCK = threading.Lock()
+
 ACTIVE_PROCS: dict[str, subprocess.Popen] = {}
+ACTIVE_STREAMS: dict[str, dict] = {}
+PENDING_PERMS: dict[str, dict] = {}
 
 MODELS_CACHE_LOCK = threading.Lock()
 MODELS_CACHE: dict = {"ts": 0.0, "models": []}
+
+UNSAFE_PERSIST_BINS = {
+    "*",
+    "rm",
+    "rmdir",
+    "dd",
+    "mkfs",
+    "fdisk",
+    "parted",
+    "shutdown",
+    "reboot",
+    "poweroff",
+    "halt",
+    "kill",
+    "pkill",
+    "killall",
+    "chmod",
+    "chown",
+    "chgrp",
+    "sudo",
+    "su",
+    "sh",
+    "bash",
+    "zsh",
+    "dash",
+    "eval",
+    "exec",
+    "docker",
+    "ha",
+}
+SENSITIVE_PERSIST_MARKERS = (
+    "secrets.yaml",
+    ".env",
+    ".key",
+    ".pem",
+    ".p12",
+    "oauth",
+    "token",
+    "/auth",
+    "auth.json",
+    "credentials",
+)
+SAFE_RULE_RE = re.compile(r"^(command|read_file|edit_file|write_file|mcp)\((.+)\)$")
 
 
 def now_iso() -> str:
@@ -108,6 +161,110 @@ def save_sessions(data: dict):
         json.dump(data, fp, ensure_ascii=False, indent=2)
     os.chmod(tmp, 0o600)
     os.replace(tmp, SESSIONS_FILE)
+
+
+def get_settings_file() -> str:
+    override = os.environ.get("ANTIGRAVITY_SETTINGS_PATH", "").strip()
+    if override:
+        return override
+    return os.path.join(os.environ.get("HOME", HOME_DIR), ".gemini", "antigravity-cli", "settings.json")
+
+
+def is_safe_persist_rule(rule: str) -> bool:
+    """Vérifie qu'une règle candidate à `permissions.allow` reste bornée et sûre."""
+    m = SAFE_RULE_RE.match((rule or "").strip())
+    if not m:
+        return False
+    action = m.group(1)
+    target = m.group(2).strip()
+    if not target or target == "*":
+        return False
+    if action == "command":
+        return bool(re.match(r"^[A-Za-z0-9._+-]+$", target)) and target not in UNSAFE_PERSIST_BINS
+    if action in ("read_file", "edit_file", "write_file"):
+        low = target.lower()
+        return target.startswith("/") and not any(mk in low for mk in SENSITIVE_PERSIST_MARKERS)
+    if action == "mcp":
+        return "/" in target and not target.startswith("*/")
+    return False
+
+
+def persist_allow_rules(rules: list[str]) -> list[str]:
+    """Ajoute de façon atomique les règles validées dans `settings.json` (`permissions.allow`)."""
+    valid_rules = [str(r).strip() for r in (rules or []) if is_safe_persist_rule(str(r))]
+    if not valid_rules:
+        return []
+    settings_path = get_settings_file()
+    added: list[str] = []
+    with SETTINGS_LOCK:
+        try:
+            with open(settings_path, "r", encoding="utf-8") as fp:
+                settings = json.load(fp)
+            if not isinstance(settings, dict):
+                settings = {}
+        except Exception:
+            settings = {}
+
+        perms = settings.setdefault("permissions", {})
+        if not isinstance(perms, dict):
+            perms = {}
+            settings["permissions"] = perms
+        allow = perms.setdefault("allow", [])
+        if not isinstance(allow, list):
+            allow = []
+            perms["allow"] = allow
+
+        changed = False
+        for rule in valid_rules:
+            if rule not in allow:
+                allow.append(rule)
+                changed = True
+            added.append(rule)
+
+        if changed:
+            os.makedirs(os.path.dirname(settings_path), exist_ok=True)
+            tmp = settings_path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as fp:
+                json.dump(settings, fp, ensure_ascii=False, indent=2)
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, settings_path)
+    return added
+
+
+def deny_pending_for_session(sid: str, reason: str):
+    """Débloque immédiatement toutes les demandes en attente pour une session terminée/annulée."""
+    to_notify: list[tuple[dict, dict | None]] = []
+    with PERMS_LOCK:
+        for req_id, entry in list(PENDING_PERMS.items()):
+            if entry.get("session_id") == sid and not entry.get("resolved"):
+                entry["resolved"] = True
+                entry["decision"] = "deny"
+                entry["reason"] = reason
+                if entry.get("record") is not None:
+                    entry["record"]["status"] = "deny"
+                    entry["record"]["decision"] = "deny"
+                    entry["record"]["reason"] = reason
+                entry["event"].set()
+                with STREAMS_LOCK:
+                    stream = ACTIVE_STREAMS.get(sid)
+                to_notify.append((entry, stream))
+
+    for entry, stream in to_notify:
+        if stream:
+            try:
+                stream["send"](
+                    "permission_resolved",
+                    {
+                        "request_id": entry["request_id"],
+                        "session_id": sid,
+                        "decision": "deny",
+                        "status": "deny",
+                        "reason": reason,
+                        "persisted_rules": [],
+                    },
+                )
+            except Exception:
+                pass
 
 
 def get_models_cached() -> list[dict]:
@@ -313,6 +470,32 @@ class WebUIHandler(BaseHTTPRequestHandler):
             self._send_json(200, sess)
             return
 
+        if path == "/api/permissions/pending":
+            q = urllib.parse.parse_qs(parsed.query)
+            filter_sid = (q.get("session_id") or [""])[0].strip()
+            items = []
+            with PERMS_LOCK:
+                for entry in PENDING_PERMS.values():
+                    if entry.get("resolved"):
+                        continue
+                    if filter_sid and entry.get("session_id") != filter_sid:
+                        continue
+                    items.append(
+                        {
+                            "request_id": entry["request_id"],
+                            "session_id": entry["session_id"],
+                            "tool_name": entry["tool_name"],
+                            "summary": entry["summary"],
+                            "detail": entry["detail"],
+                            "allow_always_supported": entry["allow_always_supported"],
+                            "suggested_rules": list(entry["suggested_rules"]),
+                            "created_at": entry["created_at"],
+                            "timeout_seconds": entry["timeout_seconds"],
+                        }
+                    )
+            self._send_json(200, {"pending": items})
+            return
+
         self._send_json(404, {"error": "not_found"})
 
     def do_DELETE(self):
@@ -345,7 +528,201 @@ class WebUIHandler(BaseHTTPRequestHandler):
                         stopped = True
                     except Exception:
                         pass
+            if sid:
+                deny_pending_for_session(sid, "Exécution annulée par l'utilisateur.")
             self._send_json(200, {"stopped": stopped})
+            return
+
+        if path == "/internal/permission-request":
+            provided_tok = (self.headers.get("X-WebUI-Perm-Token") or "").strip()
+            if not provided_tok or not hmac.compare_digest(provided_tok, INTERNAL_PERM_TOKEN):
+                self._send_json(403, {"error": "forbidden"})
+                return
+
+            body = self._read_json()
+            sid = (body.get("session_id") or "").strip()
+            tool_name = sanitize_short(str(body.get("tool_name") or "outil"), 48)
+            summary = sanitize_short(str(body.get("summary") or "Autorisation requise"), 120)
+            detail = strip_ansi(str(body.get("detail") or ""))[:1500]
+            allow_always_supported = bool(body.get("allow_always_supported", False))
+            suggested_rules = [
+                str(r).strip()
+                for r in (body.get("suggested_rules") or [])
+                if is_safe_persist_rule(str(r))
+            ]
+            if not suggested_rules:
+                allow_always_supported = False
+
+            with STREAMS_LOCK:
+                stream = ACTIVE_STREAMS.get(sid)
+            if not stream:
+                self._send_json(
+                    200,
+                    {"decision": "deny", "reason": "Aucun flux Web actif pour valider la demande."},
+                )
+                return
+
+            req_id = str(uuid.uuid4())
+            ev = threading.Event()
+            record = {
+                "request_id": req_id,
+                "tool_name": tool_name,
+                "summary": summary,
+                "detail": detail,
+                "allow_always_supported": allow_always_supported,
+                "suggested_rules": suggested_rules,
+                "status": "pending",
+                "decision": "",
+                "reason": "",
+                "created_at": now_iso(),
+                "timeout_seconds": PERM_REQUEST_TIMEOUT,
+            }
+            entry = {
+                "request_id": req_id,
+                "session_id": sid,
+                "tool_name": tool_name,
+                "summary": summary,
+                "detail": detail,
+                "allow_always_supported": allow_always_supported,
+                "suggested_rules": suggested_rules,
+                "created_at": record["created_at"],
+                "timeout_seconds": PERM_REQUEST_TIMEOUT,
+                "event": ev,
+                "resolved": False,
+                "decision": "deny",
+                "reason": "",
+                "record": record,
+            }
+            with PERMS_LOCK:
+                PENDING_PERMS[req_id] = entry
+            stream["perms"].append(record)
+
+            try:
+                stream["send"](
+                    "permission_request",
+                    {
+                        "request_id": req_id,
+                        "session_id": sid,
+                        "tool_name": tool_name,
+                        "summary": summary,
+                        "detail": detail,
+                        "allow_always_supported": allow_always_supported,
+                        "suggested_rules": suggested_rules,
+                        "timeout_seconds": PERM_REQUEST_TIMEOUT,
+                    },
+                )
+            except Exception:
+                with PERMS_LOCK:
+                    PENDING_PERMS.pop(req_id, None)
+                record["status"] = "deny"
+                record["decision"] = "deny"
+                record["reason"] = "Client Web déconnecté."
+                self._send_json(200, {"decision": "deny", "reason": "Client Web déconnecté."})
+                return
+
+            deadline = time.monotonic() + PERM_REQUEST_TIMEOUT
+            while not ev.is_set():
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                if ev.wait(timeout=min(15.0, remaining)):
+                    break
+                try:
+                    stream["keepalive"]()
+                except Exception:
+                    break
+
+            timed_out = False
+            with PERMS_LOCK:
+                PENDING_PERMS.pop(req_id, None)
+                if not entry["resolved"]:
+                    entry["resolved"] = True
+                    entry["decision"] = "deny"
+                    entry["reason"] = f"Délai d'autorisation expiré ({PERM_REQUEST_TIMEOUT} s)."
+                    timed_out = True
+                final_decision = entry["decision"]
+                final_reason = entry["reason"]
+
+            if timed_out:
+                record["status"] = "timeout"
+                record["decision"] = "deny"
+                record["reason"] = final_reason
+                try:
+                    stream["send"](
+                        "permission_resolved",
+                        {
+                            "request_id": req_id,
+                            "session_id": sid,
+                            "decision": "deny",
+                            "status": "timeout",
+                            "reason": final_reason,
+                            "persisted_rules": [],
+                        },
+                    )
+                except Exception:
+                    pass
+
+            self._send_json(200, {"decision": final_decision, "reason": final_reason})
+            return
+
+        if path == "/api/permission-response":
+            body = self._read_json()
+            req_id = (body.get("request_id") or "").strip()
+            decision = (body.get("decision") or "").strip().lower()
+            if not req_id or decision not in ("allow_once", "allow_always", "deny"):
+                self._send_json(400, {"error": "invalid_permission_response"})
+                return
+
+            persisted_rules: list[str] = []
+            with PERMS_LOCK:
+                entry = PENDING_PERMS.get(req_id)
+                if not entry or entry.get("resolved"):
+                    self._send_json(404, {"error": "permission_not_found_or_expired"})
+                    return
+                sid = entry["session_id"]
+                if decision == "allow_always" and not entry.get("allow_always_supported"):
+                    decision = "allow_once"
+                if decision == "allow_always":
+                    persisted_rules = persist_allow_rules(entry.get("suggested_rules") or [])
+                reason = "" if decision != "deny" else "Autorisation refusée par l'utilisateur."
+                entry["resolved"] = True
+                entry["decision"] = decision
+                entry["reason"] = reason
+                rec = entry.get("record")
+                if rec is not None:
+                    rec["status"] = decision
+                    rec["decision"] = decision
+                    rec["reason"] = reason
+                    rec["persisted_rules"] = persisted_rules
+                entry["event"].set()
+
+            with STREAMS_LOCK:
+                stream = ACTIVE_STREAMS.get(sid)
+            if stream:
+                try:
+                    stream["send"](
+                        "permission_resolved",
+                        {
+                            "request_id": req_id,
+                            "session_id": sid,
+                            "decision": decision,
+                            "status": decision,
+                            "reason": reason,
+                            "persisted_rules": persisted_rules,
+                        },
+                    )
+                except Exception:
+                    pass
+
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "request_id": req_id,
+                    "decision": decision,
+                    "persisted_rules": persisted_rules,
+                },
+            )
             return
 
         if path == "/api/chat":
@@ -395,9 +772,51 @@ class WebUIHandler(BaseHTTPRequestHandler):
             self.send_header("Connection", "close")
             self.end_headers()
 
+            sse_lock = threading.Lock()
+            client_gone = False
+            perms_seen: list[dict] = []
+
+            def send_sse_threadsafe(ev_name: str, payload: dict):
+                nonlocal client_gone
+                if client_gone:
+                    return
+                with sse_lock:
+                    if client_gone:
+                        return
+                    try:
+                        self._send_sse(ev_name, payload)
+                    except (BrokenPipeError, OSError):
+                        client_gone = True
+                        raise
+
+            def send_keepalive_threadsafe():
+                nonlocal client_gone
+                if client_gone:
+                    raise BrokenPipeError("client gone")
+                with sse_lock:
+                    if client_gone:
+                        raise BrokenPipeError("client gone")
+                    try:
+                        self.wfile.write(b": keepalive\n\n")
+                        self.wfile.flush()
+                    except (BrokenPipeError, OSError):
+                        client_gone = True
+                        raise
+
+            stream_entry = {
+                "send": send_sse_threadsafe,
+                "keepalive": send_keepalive_threadsafe,
+                "perms": perms_seen,
+            }
+            with STREAMS_LOCK:
+                ACTIVE_STREAMS[sid] = stream_entry
+
             try:
-                self._send_sse("session", {"session_id": sid, "title": sess["title"], "model": active_model})
-            except BrokenPipeError:
+                send_sse_threadsafe("session", {"session_id": sid, "title": sess["title"], "model": active_model})
+            except (BrokenPipeError, OSError):
+                with STREAMS_LOCK:
+                    if ACTIVE_STREAMS.get(sid) is stream_entry:
+                        ACTIVE_STREAMS.pop(sid, None)
                 return
 
             cmd = [
@@ -414,9 +833,16 @@ class WebUIHandler(BaseHTTPRequestHandler):
             if active_model:
                 cmd.extend(["--model", active_model])
 
+            listen_port = getattr(self.server, "server_port", PORT)
+            proc_env = os.environ.copy()
+            proc_env["ANTIGRAVITY_WEBUI_SESSION_ID"] = sid
+            proc_env["ANTIGRAVITY_WEBUI_PERM_URL"] = f"http://{HOST}:{listen_port}/internal/permission-request"
+            proc_env["ANTIGRAVITY_WEBUI_PERM_TOKEN"] = INTERNAL_PERM_TOKEN
+
             proc = subprocess.Popen(
                 cmd,
                 cwd=CONFIG_DIR,
+                env=proc_env,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
@@ -440,7 +866,6 @@ class WebUIHandler(BaseHTTPRequestHandler):
             text_chunks: list[str] = []
             result_obj: dict = {}
             new_conv_id = conv_id
-            client_gone = False
 
             try:
                 for raw_line in proc.stdout:
@@ -466,9 +891,9 @@ class WebUIHandler(BaseHTTPRequestHandler):
                             text_chunks.append(delta)
                             if not client_gone:
                                 try:
-                                    self._send_sse("delta", {"text": delta})
-                                except BrokenPipeError:
-                                    client_gone = True
+                                    send_sse_threadsafe("delta", {"text": delta})
+                                except (BrokenPipeError, OSError):
+                                    pass
 
                         if su.get("step_type") == "tool":
                             idx = int(su.get("step_index") or 0)
@@ -486,9 +911,9 @@ class WebUIHandler(BaseHTTPRequestHandler):
                             tools_seen[idx] = entry
                             if not client_gone:
                                 try:
-                                    self._send_sse("tool", entry)
-                                except BrokenPipeError:
-                                    client_gone = True
+                                    send_sse_threadsafe("tool", entry)
+                                except (BrokenPipeError, OSError):
+                                    pass
 
                     elif ev_type == "result":
                         result_obj = ev.get("result") or {}
@@ -507,6 +932,10 @@ class WebUIHandler(BaseHTTPRequestHandler):
                 with PROCS_LOCK:
                     if ACTIVE_PROCS.get(sid) is proc:
                         ACTIVE_PROCS.pop(sid, None)
+                deny_pending_for_session(sid, "Exécution terminée.")
+                with STREAMS_LOCK:
+                    if ACTIVE_STREAMS.get(sid) is stream_entry:
+                        ACTIVE_STREAMS.pop(sid, None)
                 th_err.join(timeout=3)
 
             raw_stderr = strip_ansi("".join(stderr_chunks))
@@ -536,6 +965,7 @@ class WebUIHandler(BaseHTTPRequestHandler):
                             "error": err_msg,
                             "status": status_val,
                             "tools": ordered_tools,
+                            "permissions": perms_seen,
                             "duration_seconds": result_obj.get("duration_seconds"),
                             "usage": result_obj.get("usage") or {},
                             "created_at": now_iso(),
@@ -545,7 +975,7 @@ class WebUIHandler(BaseHTTPRequestHandler):
 
             if not client_gone:
                 try:
-                    self._send_sse(
+                    send_sse_threadsafe(
                         "done",
                         {
                             "session_id": sid,
@@ -558,7 +988,7 @@ class WebUIHandler(BaseHTTPRequestHandler):
                             "usage": result_obj.get("usage") or {},
                         },
                     )
-                except BrokenPipeError:
+                except (BrokenPipeError, OSError):
                     pass
             return
 

@@ -11,8 +11,8 @@
 # ==============================================================================
 
 name: "Antigravity IA (CLI & Pont Kaizen)"
-description: "Interface Web Chat Frosted Glass & terminal intégré pour Google Antigravity CLI (agy) via HA Ingress admin-only, avec pont interne Kaizen 1-clic (zéro port exposé sur le LAN)."
-version: "1.1.0"
+description: "Interface Web Chat Frosted Glass (avec validation interactive des autorisations), terminal intégré et pont interne Kaizen 1-clic pour Google Antigravity CLI (agy) via HA Ingress admin-only."
+version: "1.2.0"
 slug: "antigravity"
 image: "ghcr.io/anthony38110/ha-addon-{arch}-antigravity"
 init: false

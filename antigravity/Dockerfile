@@ -39,8 +39,9 @@ RUN curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --dir /usr
 COPY run.sh /usr/local/bin/run.sh
 COPY interactive_shell.sh /usr/local/bin/interactive_shell.sh
 COPY webui.py /usr/local/bin/webui.py
+COPY webui_perm_hook.py /usr/local/bin/webui_perm_hook.py
 COPY nginx.conf /etc/nginx/antigravity.conf
 COPY static/index.html /usr/local/share/antigravity_webui/index.html
-RUN chmod +x /usr/local/bin/run.sh /usr/local/bin/interactive_shell.sh /usr/local/bin/webui.py
+RUN chmod +x /usr/local/bin/run.sh /usr/local/bin/interactive_shell.sh /usr/local/bin/webui.py /usr/local/bin/webui_perm_hook.py
 
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/run.sh"]
