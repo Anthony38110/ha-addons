@@ -156,11 +156,32 @@ SENSITIVE_PATH_MARKERS = (
 RULE_RE = re.compile(r"^([a-zA-Z0-9_]+)\((.*)\)$", re.DOTALL)
 ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=.*$")
 HTTP_TIMEOUT_SECONDS = 190
+# Clés protojson strictement autorisées par `agy` en sortie de hook PreToolUse
+ALLOWED_PROTOJSON_KEYS = {"decision", "reason", "permissionOverrides", "overwrite"}
+HARD_PROTECTED_REASON = "Chemin protégé par le système"
+
+
+def get_http_timeout() -> float:
+    """Retourne le délai HTTP client du hook (surchargeable par env en test)."""
+    raw = os.environ.get("ANTIGRAVITY_WEBUI_HOOK_HTTP_TIMEOUT", "").strip()
+    if raw:
+        try:
+            val = float(raw)
+            if val > 0:
+                return val
+        except ValueError:
+            pass
+    return float(HTTP_TIMEOUT_SECONDS)
 
 
 def emit(payload: dict) -> None:
-    """Écrit la décision JSON protojson stricte sur stdout et quitte en code 0."""
-    sys.stdout.write(json.dumps(payload, ensure_ascii=False))
+    """Écrit la décision JSON protojson stricte sur stdout (uniquement clés autorisées)."""
+    clean: dict = {}
+    if isinstance(payload, dict):
+        for k, v in payload.items():
+            if k in ALLOWED_PROTOJSON_KEYS and v is not None:
+                clean[k] = v
+    sys.stdout.write(json.dumps(clean, ensure_ascii=False))
     sys.stdout.flush()
 
 
@@ -493,6 +514,75 @@ def is_sensitive_path(abs_path: str) -> bool:
     return any(marker in low for marker in SENSITIVE_PATH_MARKERS)
 
 
+def is_hard_protected_path(abs_path: str, is_write: bool = False) -> bool:
+    """Identifie les chemins protégés en dur (refus immédiat sans carte UI).
+
+    Bloque sans jamais contacter `/internal/permission-request` :
+      - `/data/home/.gemini/antigravity-cli/settings.json` (et le `settings.json` actif)
+      - tout fichier `secrets.yaml` (sans bloquer `secrets.example.yaml`)
+      - toute clé privée `*.key`
+      - en écriture : `hooks.json` afin d'empêcher la désactivation du hook PreToolUse.
+    """
+    if not abs_path:
+        return False
+    real = os.path.realpath(abs_path)
+    low = real.lower()
+    base = os.path.basename(low)
+
+    protected_settings = {
+        os.path.realpath("/data/home/.gemini/antigravity-cli/settings.json"),
+        os.path.realpath(get_settings_path()),
+    }
+    if real in protected_settings or low.endswith("/.gemini/antigravity-cli/settings.json"):
+        return True
+    if base == "secrets.yaml":
+        return True
+    if base.endswith(".key") and len(base) > 4:
+        return True
+    if is_write and low.endswith("/.gemini/config/hooks.json"):
+        return True
+    return False
+
+
+def command_targets_protected_path(raw_cmd: str, cwd: str) -> bool:
+    """Détecte si une commande shell cible un chemin protégé en dur (`settings.json`, `secrets.yaml`, `*.key`)."""
+    nested, _ = extract_subshells(raw_cmd)
+    for chunk in [raw_cmd] + nested:
+        segs, _ = split_top_level_commands(chunk)
+        for seg in segs:
+            try:
+                tokens = shlex.split(seg, posix=True)
+            except ValueError:
+                tokens = seg.split()
+            for tok in tokens:
+                cleaned = re.sub(r"^\d*[<>]+", "", tok).strip()
+                if not cleaned:
+                    continue
+                candidates = [cleaned]
+                if "=" in cleaned and cleaned.startswith("-"):
+                    candidates.append(cleaned.split("=", 1)[1].strip())
+                for cand in candidates:
+                    if not cand or cand.startswith("-"):
+                        continue
+                    low = cand.lower()
+                    base = os.path.basename(low)
+                    if (
+                        base == "secrets.yaml"
+                        or (base.endswith(".key") and len(base) > 4)
+                        or low.endswith("/.gemini/antigravity-cli/settings.json")
+                        or low.endswith(".gemini/antigravity-cli/settings.json")
+                    ):
+                        return True
+                    # Vérifier également si un chemin relatif/absolu pointe vers le settings.json actif
+                    if "settings.json" in low:
+                        try:
+                            if is_hard_protected_path(resolve_path(cand, cwd)):
+                                return True
+                        except Exception:
+                            pass
+    return False
+
+
 def mcp_matches_rule(target: str, server: str, tool: str) -> bool:
     t = target.strip().lower()
     srv = server.lower()
@@ -528,7 +618,10 @@ def request_webui_approval(req_payload: dict) -> tuple[str, str]:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT_SECONDS) as resp:
+        with urllib.request.urlopen(req, timeout=get_http_timeout()) as resp:
+            status_code = getattr(resp, "status", 200)
+            if status_code != 200:
+                return "deny", f"Statut HTTP WebUI inattendu ({status_code}) lors de la demande d'autorisation."
             raw = resp.read().decode("utf-8", errors="ignore")
         parsed = json.loads(raw) if raw.strip() else {}
         if not isinstance(parsed, dict):
@@ -540,14 +633,18 @@ def request_webui_approval(req_payload: dict) -> tuple[str, str]:
         return "deny", reason or "Autorisation refusée par l'utilisateur."
     except urllib.error.HTTPError as err:
         return "deny", f"Erreur HTTP WebUI ({err.code}) lors de la demande d'autorisation."
-    except Exception:
+    except BaseException:
         return "deny", "Délai d'attente expiré ou interface Web indisponible (refus par sécurité)."
 
 
-def evaluate_command(args: dict, allow_map: dict, ask_map: dict, deny_map: dict) -> dict:
+def evaluate_command(args: dict, cwd: str, allow_map: dict, ask_map: dict, deny_map: dict) -> dict:
     raw_cmd = str(args.get("CommandLine") or args.get("command") or "").strip()
     if not raw_cmd:
         return {}
+
+    # 0. Auto-refus immédiat (sans carte UI) si la commande vise un fichier protégé en dur
+    if command_targets_protected_path(raw_cmd, cwd):
+        return {"decision": "deny", "reason": HARD_PROTECTED_REASON}
 
     full_norm = normalize_ws(raw_cmd)
     units, uncertain = parse_command_units(raw_cmd)
@@ -631,7 +728,11 @@ def evaluate_file_tool(
     is_write = tool_name in WRITE_FILE_TOOLS
     rule_actions = ("edit_file", "write_file") if is_write else ("read_file",)
 
-    # 1. `deny`
+    # 0. Auto-refus immédiat sans carte UI sur les chemins protégés en dur
+    if is_hard_protected_path(abs_path, is_write=is_write):
+        return {"decision": "deny", "reason": HARD_PROTECTED_REASON}
+
+    # 1. `deny` (settings.json) — refus immédiat sans carte UI
     for act in rule_actions:
         for rt in deny_map.get(act, []):
             if path_matches_rule(rt, abs_path):
@@ -673,7 +774,7 @@ def evaluate_file_tool(
     if not forced_ask:
         if not is_write and (explicitly_allowed or in_workspace or in_agi_safe):
             return {}
-        if is_write and (explicitly_allowed or in_agi_safe) and (in_workspace or in_agi_safe):
+        if is_write and (explicitly_allowed or in_agi_safe):
             return {}
 
     # 4. Demande interactive à l'utilisateur
@@ -753,13 +854,16 @@ def evaluate(payload: dict) -> dict:
     if not tool_name or tool_name in INTERNAL_SAFE_TOOLS:
         return {}
 
+    # Relecture systématique de settings.json à chaque invocation afin qu'un clic
+    # sur "Toujours autoriser" s'applique dès l'outil suivant du même tour.
     allow_list, ask_list, deny_list = load_permissions()
     allow_map = parse_rules(allow_list)
     ask_map = parse_rules(ask_list)
     deny_map = parse_rules(deny_list)
 
     if tool_name in ("run_command", "command"):
-        return evaluate_command(args, allow_map, ask_map, deny_map)
+        cwd = str(payload.get("cwd") or "").strip()
+        return evaluate_command(args, cwd, allow_map, ask_map, deny_map)
     if tool_name in READ_FILE_TOOLS or tool_name in WRITE_FILE_TOOLS:
         return evaluate_file_tool(tool_name, args, payload, allow_map, ask_map, deny_map)
     if tool_name in ("call_mcp_tool", "mcptool") or "__" in tool_name:
@@ -769,28 +873,52 @@ def evaluate(payload: dict) -> dict:
 
 
 def main() -> int:
-    # Hors session WebUI, laisser passer sans rien modifier (ttyd / Kaizen / Assist)
-    if not (
-        os.environ.get("ANTIGRAVITY_WEBUI_PERM_URL", "").strip()
-        and os.environ.get("ANTIGRAVITY_WEBUI_SESSION_ID", "").strip()
-        and os.environ.get("ANTIGRAVITY_WEBUI_PERM_TOKEN", "").strip()
-    ):
-        emit({})
-        return 0
-
+    """Point d'entrée fail-closed absolu (`exit 0` + `deny` sur toute erreur)."""
     try:
+        perm_url = os.environ.get("ANTIGRAVITY_WEBUI_PERM_URL", "").strip()
+        sess_id = os.environ.get("ANTIGRAVITY_WEBUI_SESSION_ID", "").strip()
+        perm_tok = os.environ.get("ANTIGRAVITY_WEBUI_PERM_TOKEN", "").strip()
+
+        # Hors session WebUI (aucune variable posée : ttyd / Kaizen / Assist), laisser passer
+        if not (perm_url or sess_id or perm_tok):
+            emit({})
+            return 0
+
+        # Contexte WebUI partiel/incomplet => fail-closed obligatoire
+        if not (perm_url and sess_id and perm_tok):
+            emit({"decision": "deny", "reason": "Contexte d'autorisation WebUI incomplet (fail-closed)."})
+            return 0
+
         raw = sys.stdin.read()
         payload = json.loads(raw) if raw.strip() else {}
         if not isinstance(payload, dict):
             emit({"decision": "deny", "reason": "Charge utile PreToolUse invalide."})
             return 0
+
         result = evaluate(payload)
+        if not isinstance(result, dict):
+            emit({"decision": "deny", "reason": "Décision PreToolUse invalide (fail-closed)."})
+            return 0
+
         emit(result)
         return 0
-    except Exception:
-        emit({"decision": "deny", "reason": "Erreur interne du hook de validation WebUI."})
+    except BaseException:
+        # Contrat `agy` : un hook utilisateur qui crashe (exit != 0) fail OPEN.
+        # On intercepte donc toute BaseException pour répondre `deny` en code retour 0.
+        try:
+            emit({"decision": "deny", "reason": "Erreur interne du hook de validation WebUI (fail-closed)."})
+        except BaseException:
+            pass
         return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        code = main()
+    except BaseException:
+        try:
+            emit({"decision": "deny", "reason": "Erreur fatale du hook de validation WebUI (fail-closed)."})
+        except BaseException:
+            pass
+        code = 0
+    sys.exit(code)

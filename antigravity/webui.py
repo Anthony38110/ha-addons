@@ -18,6 +18,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import subprocess
 import sys
 import threading
@@ -28,10 +29,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HOST = "127.0.0.1"
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 7683
+WEBUI_VERSION = "1.2.1"
 
 CONFIG_DIR = "/homeassistant" if os.path.isdir("/homeassistant/packages") else "/config"
 HOME_DIR = os.environ.get("HOME", "/data/home")
-WEBUI_DATA_DIR = "/data/webui"
+WEBUI_DATA_DIR = os.environ.get("ANTIGRAVITY_WEBUI_DATA_DIR", "/data/webui").strip() or "/data/webui"
 SESSIONS_FILE = os.path.join(WEBUI_DATA_DIR, "sessions.json")
 STATIC_INDEX = (
     "/usr/local/share/antigravity_webui/index.html"
@@ -94,6 +96,8 @@ UNSAFE_PERSIST_BINS = {
 }
 SENSITIVE_PERSIST_MARKERS = (
     "secrets.yaml",
+    "settings.json",
+    "hooks.json",
     ".env",
     ".key",
     ".pem",
@@ -170,6 +174,139 @@ def get_settings_file() -> str:
     return os.path.join(os.environ.get("HOME", HOME_DIR), ".gemini", "antigravity-cli", "settings.json")
 
 
+def get_hooks_file() -> str:
+    """Retourne le chemin de `hooks.json` utilisé par `agy` (surchargeable en test)."""
+    override = os.environ.get("ANTIGRAVITY_HOOKS_PATH", "").strip()
+    if override:
+        return override
+    return os.path.join(os.environ.get("HOME", HOME_DIR), ".gemini", "config", "hooks.json")
+
+
+def is_interactive_perm_hook_ready(proc_env: dict, hooks_path: str | None = None) -> tuple[bool, str]:
+    """Vérifie strictement que le hook PreToolUse WebUI est actif, exécutable et configuré.
+
+    Précondition obligatoire avant de passer `--dangerously-skip-permissions` à `agy -p` :
+      1. Les variables `ANTIGRAVITY_WEBUI_PERM_URL`, `ANTIGRAVITY_WEBUI_PERM_TOKEN` et
+         `ANTIGRAVITY_WEBUI_SESSION_ID` doivent être injectées dans l'environnement enfant.
+      2. `hooks.json` doit exister, être un JSON valide et déclarer un hook `PreToolUse`
+         non désactivé (`enabled` != False) avec un matcher global (`*`, `.*` ou vide)
+         pointant vers un script `webui_perm_hook.py` existant et exécutable.
+
+    Si cette vérification échoue, `webui.py` ne doit JAMAIS activer
+    `--dangerously-skip-permissions`.
+    """
+    perm_url = str((proc_env or {}).get("ANTIGRAVITY_WEBUI_PERM_URL") or "").strip()
+    perm_tok = str((proc_env or {}).get("ANTIGRAVITY_WEBUI_PERM_TOKEN") or "").strip()
+    sess_id = str((proc_env or {}).get("ANTIGRAVITY_WEBUI_SESSION_ID") or "").strip()
+    if not (perm_url and perm_tok and sess_id):
+        return False, "variables ANTIGRAVITY_WEBUI_PERM_* incomplètes"
+
+    cfg_path = hooks_path or get_hooks_file()
+    if not os.path.isfile(cfg_path):
+        return False, f"fichier hooks.json introuvable ({cfg_path})"
+
+    try:
+        with open(cfg_path, "r", encoding="utf-8") as fp:
+            hooks_cfg = json.load(fp)
+    except Exception as exc:
+        return False, f"hooks.json illisible ({exc})"
+
+    if not isinstance(hooks_cfg, dict):
+        return False, "hooks.json invalide (objet JSON attendu)"
+
+    hooks_dir = os.path.dirname(os.path.abspath(cfg_path))
+    found_disabled = False
+    found_non_executable = ""
+
+    for hook_name, hook_spec in hooks_cfg.items():
+        if not isinstance(hook_spec, dict):
+            continue
+        pre_groups = hook_spec.get("PreToolUse")
+        if not isinstance(pre_groups, list):
+            continue
+        is_enabled = hook_spec.get("enabled", True) is not False
+
+        for group in pre_groups:
+            if not isinstance(group, dict):
+                continue
+            matcher = str(group.get("matcher", "")).strip()
+            if matcher not in ("", "*", ".*"):
+                continue
+            handlers = group.get("hooks")
+            if not isinstance(handlers, list):
+                continue
+            for handler in handlers:
+                if not isinstance(handler, dict):
+                    continue
+                htype = str(handler.get("type") or "command").strip().lower()
+                if htype != "command":
+                    continue
+                cmd_str = str(handler.get("command") or "").strip()
+                if "webui_perm_hook.py" not in cmd_str:
+                    continue
+                if not is_enabled:
+                    found_disabled = True
+                    continue
+                try:
+                    tokens = shlex.split(cmd_str, posix=True)
+                except ValueError:
+                    continue
+                script_tok = next((t for t in tokens if os.path.basename(t) == "webui_perm_hook.py"), "")
+                if not script_tok:
+                    continue
+                script_path = os.path.expanduser(script_tok)
+                if not os.path.isabs(script_path):
+                    script_path = os.path.normpath(os.path.join(hooks_dir, script_path))
+                if os.path.isfile(script_path) and os.access(script_path, os.X_OK):
+                    return True, f"{hook_name}:{script_path}"
+                found_non_executable = script_path
+
+    if found_non_executable:
+        return False, f"script hook absent ou non exécutable ({found_non_executable})"
+    if found_disabled:
+        return False, "hook PreToolUse webui_perm_hook.py désactivé (enabled: false)"
+    return False, "aucun hook PreToolUse actif référençant webui_perm_hook.py"
+
+
+def build_agy_command(
+    prompt: str,
+    conv_id: str,
+    active_model: str,
+    proc_env: dict,
+    hooks_path: str | None = None,
+) -> tuple[list[str], bool, str]:
+    """Construit la ligne de commande `agy -p` avec arbitrage unique via PreToolUse.
+
+    Passe `--dangerously-skip-permissions` UNIQUEMENT si `is_interactive_perm_hook_ready`
+    confirme que `webui_perm_hook.py` est actif, exécutable et connecté à `webui.py`.
+    Ainsi `webui_perm_hook.py` reste le décideur unique (plus de double rejet
+    `user denied permission` après approbation dans le chat Web).
+    """
+    cmd = [
+        "agy",
+        "-p",
+        prompt,
+        "--output-format",
+        "stream-json",
+        "--print-timeout",
+        f"{PRINT_TIMEOUT}s",
+    ]
+    hook_ready, hook_detail = is_interactive_perm_hook_ready(proc_env, hooks_path=hooks_path)
+    if hook_ready:
+        cmd.append("--dangerously-skip-permissions")
+    else:
+        print(
+            f"[antigravity-webui] AVERTISSEMENT : hook PreToolUse inactif ({hook_detail}) — "
+            "--dangerously-skip-permissions volontairement désactivé.",
+            flush=True,
+        )
+    if conv_id:
+        cmd.extend(["--conversation", conv_id])
+    if active_model:
+        cmd.extend(["--model", active_model])
+    return cmd, hook_ready, hook_detail
+
+
 def is_safe_persist_rule(rule: str) -> bool:
     """Vérifie qu'une règle candidate à `permissions.allow` reste bornée et sûre."""
     m = SAFE_RULE_RE.match((rule or "").strip())
@@ -232,22 +369,24 @@ def persist_allow_rules(rules: list[str]) -> list[str]:
 
 
 def deny_pending_for_session(sid: str, reason: str):
-    """Débloque immédiatement toutes les demandes en attente pour une session terminée/annulée."""
+    """Débloque et nettoie immédiatement toutes les demandes en attente d'une session terminée/annulée."""
     to_notify: list[tuple[dict, dict | None]] = []
     with PERMS_LOCK:
         for req_id, entry in list(PENDING_PERMS.items()):
-            if entry.get("session_id") == sid and not entry.get("resolved"):
-                entry["resolved"] = True
-                entry["decision"] = "deny"
-                entry["reason"] = reason
-                if entry.get("record") is not None:
-                    entry["record"]["status"] = "deny"
-                    entry["record"]["decision"] = "deny"
-                    entry["record"]["reason"] = reason
-                entry["event"].set()
-                with STREAMS_LOCK:
-                    stream = ACTIVE_STREAMS.get(sid)
-                to_notify.append((entry, stream))
+            if entry.get("session_id") == sid:
+                PENDING_PERMS.pop(req_id, None)
+                if not entry.get("resolved"):
+                    entry["resolved"] = True
+                    entry["decision"] = "deny"
+                    entry["reason"] = reason
+                    if entry.get("record") is not None:
+                        entry["record"]["status"] = "deny"
+                        entry["record"]["decision"] = "deny"
+                        entry["record"]["reason"] = reason
+                    entry["event"].set()
+                    with STREAMS_LOCK:
+                        stream = ACTIVE_STREAMS.get(sid)
+                    to_notify.append((entry, stream))
 
     for entry, stream in to_notify:
         if stream:
@@ -347,6 +486,7 @@ def get_runtime_info() -> dict:
 
     return {
         "agy_version": AGY_VERSION,
+        "webui_version": WEBUI_VERSION,
         "mcp_servers": mcp_servers,
         "plugins": plugins,
         "default_model": DEFAULT_MODEL,
@@ -424,7 +564,10 @@ class WebUIHandler(BaseHTTPRequestHandler):
                     body = fp.read()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Cache-Control", "no-store")
+                # Anti-cache strict pour Safari / iOS HA Companion WKWebView
+                self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+                self.send_header("Pragma", "no-cache")
+                self.send_header("Expires", "0")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
@@ -473,6 +616,7 @@ class WebUIHandler(BaseHTTPRequestHandler):
         if path == "/api/permissions/pending":
             q = urllib.parse.parse_qs(parsed.query)
             filter_sid = (q.get("session_id") or [""])[0].strip()
+            now_mono = time.monotonic()
             items = []
             with PERMS_LOCK:
                 for entry in PENDING_PERMS.values():
@@ -480,6 +624,8 @@ class WebUIHandler(BaseHTTPRequestHandler):
                         continue
                     if filter_sid and entry.get("session_id") != filter_sid:
                         continue
+                    deadline_mono = float(entry.get("deadline_monotonic") or (now_mono + entry["timeout_seconds"]))
+                    remaining_sec = max(0, int(round(deadline_mono - now_mono)))
                     items.append(
                         {
                             "request_id": entry["request_id"],
@@ -491,8 +637,10 @@ class WebUIHandler(BaseHTTPRequestHandler):
                             "suggested_rules": list(entry["suggested_rules"]),
                             "created_at": entry["created_at"],
                             "timeout_seconds": entry["timeout_seconds"],
+                            "remaining_seconds": remaining_sec,
                         }
                     )
+            items.sort(key=lambda x: x.get("created_at", ""))
             self._send_json(200, {"pending": items})
             return
 
@@ -564,6 +712,7 @@ class WebUIHandler(BaseHTTPRequestHandler):
 
             req_id = str(uuid.uuid4())
             ev = threading.Event()
+            deadline = time.monotonic() + PERM_REQUEST_TIMEOUT
             record = {
                 "request_id": req_id,
                 "tool_name": tool_name,
@@ -587,6 +736,7 @@ class WebUIHandler(BaseHTTPRequestHandler):
                 "suggested_rules": suggested_rules,
                 "created_at": record["created_at"],
                 "timeout_seconds": PERM_REQUEST_TIMEOUT,
+                "deadline_monotonic": deadline,
                 "event": ev,
                 "resolved": False,
                 "decision": "deny",
@@ -595,8 +745,11 @@ class WebUIHandler(BaseHTTPRequestHandler):
             }
             with PERMS_LOCK:
                 PENDING_PERMS[req_id] = entry
-            stream["perms"].append(record)
+                stream["perms"].append(record)
 
+            # Envoi SSE immédiat : si la socket SSE a été suspendue par iOS (WKWebView),
+            # on conserve tout de même la demande dans PENDING_PERMS jusqu'à résolution
+            # via `/api/permissions/pending` + `/api/permission-response` ou expiration.
             try:
                 stream["send"](
                     "permission_request",
@@ -609,18 +762,12 @@ class WebUIHandler(BaseHTTPRequestHandler):
                         "allow_always_supported": allow_always_supported,
                         "suggested_rules": suggested_rules,
                         "timeout_seconds": PERM_REQUEST_TIMEOUT,
+                        "remaining_seconds": PERM_REQUEST_TIMEOUT,
                     },
                 )
             except Exception:
-                with PERMS_LOCK:
-                    PENDING_PERMS.pop(req_id, None)
-                record["status"] = "deny"
-                record["decision"] = "deny"
-                record["reason"] = "Client Web déconnecté."
-                self._send_json(200, {"decision": "deny", "reason": "Client Web déconnecté."})
-                return
+                pass
 
-            deadline = time.monotonic() + PERM_REQUEST_TIMEOUT
             while not ev.is_set():
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
@@ -630,7 +777,9 @@ class WebUIHandler(BaseHTTPRequestHandler):
                 try:
                     stream["keepalive"]()
                 except Exception:
-                    break
+                    # Flux SSE coupé (ex. iOS en arrière-plan) : on continue d'attendre
+                    # la réponse utilisateur jusqu'à `deadline` ou fin/annulation du process.
+                    pass
 
             timed_out = False
             with PERMS_LOCK:
@@ -819,35 +968,62 @@ class WebUIHandler(BaseHTTPRequestHandler):
                         ACTIVE_STREAMS.pop(sid, None)
                 return
 
-            cmd = [
-                "agy",
-                "-p",
-                prompt,
-                "--output-format",
-                "stream-json",
-                "--print-timeout",
-                f"{PRINT_TIMEOUT}s",
-            ]
-            if conv_id:
-                cmd.extend(["--conversation", conv_id])
-            if active_model:
-                cmd.extend(["--model", active_model])
-
             listen_port = getattr(self.server, "server_port", PORT)
             proc_env = os.environ.copy()
             proc_env["ANTIGRAVITY_WEBUI_SESSION_ID"] = sid
             proc_env["ANTIGRAVITY_WEBUI_PERM_URL"] = f"http://{HOST}:{listen_port}/internal/permission-request"
             proc_env["ANTIGRAVITY_WEBUI_PERM_TOKEN"] = INTERNAL_PERM_TOKEN
 
-            proc = subprocess.Popen(
-                cmd,
-                cwd=CONFIG_DIR,
-                env=proc_env,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                bufsize=1,
+            cmd, _, _ = build_agy_command(
+                prompt=prompt,
+                conv_id=conv_id,
+                active_model=active_model,
+                proc_env=proc_env,
             )
+
+            try:
+                proc = subprocess.Popen(
+                    cmd,
+                    cwd=CONFIG_DIR,
+                    env=proc_env,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    bufsize=1,
+                )
+            except Exception as spawn_exc:
+                err_spawn = f"Impossible de lancer agy : {spawn_exc}"
+                with STREAMS_LOCK:
+                    if ACTIVE_STREAMS.get(sid) is stream_entry:
+                        ACTIVE_STREAMS.pop(sid, None)
+                if not client_gone:
+                    try:
+                        send_sse_threadsafe(
+                            "error",
+                            {
+                                "session_id": sid,
+                                "error": err_spawn,
+                                "status": "ERROR",
+                                "returncode": -1,
+                                "auth_required": False,
+                            },
+                        )
+                        send_sse_threadsafe(
+                            "done",
+                            {
+                                "session_id": sid,
+                                "conversation_id": conv_id,
+                                "response": "",
+                                "status": "ERROR",
+                                "error": err_spawn,
+                                "auth_required": False,
+                                "duration_seconds": None,
+                                "usage": {},
+                            },
+                        )
+                    except (BrokenPipeError, OSError):
+                        pass
+                return
             with PROCS_LOCK:
                 ACTIVE_PROCS[sid] = proc
 
@@ -920,12 +1096,17 @@ class WebUIHandler(BaseHTTPRequestHandler):
                         if result_obj.get("conversation_id"):
                             new_conv_id = str(result_obj["conversation_id"])
 
-                proc.wait(timeout=10)
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=5)
             except Exception as exc:
                 result_obj.setdefault("status", "ERROR")
                 result_obj.setdefault("error", str(exc))
                 try:
                     proc.kill()
+                    proc.wait(timeout=5)
                 except Exception:
                     pass
             finally:
@@ -942,14 +1123,21 @@ class WebUIHandler(BaseHTTPRequestHandler):
             final_text = result_obj.get("response") or "".join(text_chunks)
             final_text = ANSI_RE.sub("", final_text).strip()
             err_msg = strip_ansi(result_obj.get("error") or "")
-            if not err_msg and proc.returncode not in (0, None) and not final_text:
-                err_msg = raw_stderr[-800:] or f"Code retour agy = {proc.returncode}"
+            nonzero_exit = proc.returncode not in (0, None)
+            if nonzero_exit and not err_msg:
+                err_msg = raw_stderr[-800:] or f"Processus agy interrompu (code retour {proc.returncode})."
+            elif not final_text and not err_msg:
+                err_msg = raw_stderr[-800:] or "Antigravity s'est terminé sans réponse texte finale."
             elif not final_text and raw_stderr and "denied" in raw_stderr.lower():
                 err_msg = raw_stderr[-600:]
 
-            status_val = result_obj.get("status") or ("SUCCESS" if proc.returncode == 0 else "ERROR")
+            status_val = result_obj.get("status") or ("ERROR" if (nonzero_exit or (not final_text and err_msg)) else "SUCCESS")
+            if nonzero_exit and status_val == "SUCCESS":
+                status_val = "ERROR"
             auth_req = bool(AUTH_ERR_RE.search(f"{err_msg}\n{raw_stderr}"))
             ordered_tools = [tools_seen[k] for k in sorted(tools_seen.keys())]
+            with PERMS_LOCK:
+                perms_snapshot = list(perms_seen)
 
             with SESSIONS_LOCK:
                 sessions = load_sessions()
@@ -965,7 +1153,7 @@ class WebUIHandler(BaseHTTPRequestHandler):
                             "error": err_msg,
                             "status": status_val,
                             "tools": ordered_tools,
-                            "permissions": perms_seen,
+                            "permissions": perms_snapshot,
                             "duration_seconds": result_obj.get("duration_seconds"),
                             "usage": result_obj.get("usage") or {},
                             "created_at": now_iso(),
@@ -975,6 +1163,19 @@ class WebUIHandler(BaseHTTPRequestHandler):
 
             if not client_gone:
                 try:
+                    # Émettre un événement SSE `error` explicite en cas de sortie en erreur
+                    # ou d'absence de réponse finale, avant de clôturer avec `done`.
+                    if err_msg or nonzero_exit or not final_text:
+                        send_sse_threadsafe(
+                            "error",
+                            {
+                                "session_id": sid,
+                                "error": err_msg or "Flux interrompu sans réponse finale.",
+                                "status": status_val,
+                                "returncode": proc.returncode,
+                                "auth_required": auth_req,
+                            },
+                        )
                     send_sse_threadsafe(
                         "done",
                         {

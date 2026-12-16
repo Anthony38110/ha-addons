@@ -669,6 +669,28 @@
       font-weight: 600;
       color: var(--text);
     }
+    .perm-error {
+      margin-top: 8px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: var(--err-soft);
+      border: 1px solid var(--err);
+      color: var(--err);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .pending-dock {
+      padding: 8px 16px 0;
+      max-height: 40dvh;
+      overflow-y: auto;
+      background: var(--glass);
+      border-top: 1px solid var(--border);
+    }
+    .pending-dock.hidden { display: none; }
+    .pending-dock-inner {
+      max-width: 920px;
+      margin: 0 auto;
+    }
 
     /* ---------------- Composer ---------------- */
     .composer-wrap {
@@ -786,6 +808,7 @@
             <span class="brand-dot" title="Connecté localement"></span>
             <span>Antigravity IA</span>
           </div>
+          <span id="badge-ui-ver" class="badge" title="Version interface Web">v1.2.1</span>
           <span id="badge-ver" class="badge hide-sm">agy</span>
           <span id="badge-mcp" class="badge ok hide-sm">MCP HA</span>
         </div>
@@ -807,6 +830,9 @@
       <section id="view-chat" class="view">
         <div id="messages-wrap" class="messages-wrap">
           <div id="messages-inner" class="messages-inner"></div>
+        </div>
+        <div id="pending-dock" class="pending-dock hidden">
+          <div id="pending-dock-inner" class="pending-dock-inner"></div>
         </div>
         <div class="composer-wrap">
           <form id="chat-form" class="composer">
@@ -834,11 +860,14 @@
       const backdrop = qs("backdrop");
       const sessionsList = qs("sessions-list");
       const sidebarInfo = qs("sidebar-info");
+      const badgeUiVer = qs("badge-ui-ver");
       const badgeVer = qs("badge-ver");
       const badgeMcp = qs("badge-mcp");
       const modelSelect = qs("model-select");
       const messagesWrap = qs("messages-wrap");
       const messagesInner = qs("messages-inner");
+      const pendingDock = qs("pending-dock");
+      const pendingDockInner = qs("pending-dock-inner");
       const promptInput = qs("prompt-input");
       const sendBtn = qs("send-btn");
       const chatForm = qs("chat-form");
@@ -848,8 +877,10 @@
       const viewTerm = qs("view-term");
       const termFrame = qs("term-frame");
 
+      const WEBUI_VERSION = "v1.2.1";
       let currentSessionId = "";
       let currentMessages = [];
+      let orphanPendingPerms = [];
       let isStreaming = false;
       let termLoaded = false;
       const BASE_TITLE = document.title;
@@ -982,33 +1013,71 @@
         return html;
       }
 
+      async function handlePermButtonClick(permBtn) {
+        const reqId = permBtn.getAttribute("data-req-id") || "";
+        const decision = permBtn.getAttribute("data-decision") || "";
+        const card = permBtn.closest(".perm-card");
+        if (!reqId || !decision || !card) return;
+        // Protection anti double-tap (notamment iOS WKWebView)
+        if (card.dataset.sending === "1") return;
+        card.dataset.sending = "1";
+
+        const allBtns = card.querySelectorAll(".perm-btn");
+        const origLabel = permBtn.textContent;
+        allBtns.forEach((b) => { b.disabled = true; });
+        permBtn.textContent = "⏳ Envoi…";
+
+        const oldErr = card.querySelector(".perm-error");
+        if (oldErr) oldErr.remove();
+
+        const showCardError = (msg, allowRetry) => {
+          const errEl = document.createElement("div");
+          errEl.className = "perm-error";
+          errEl.textContent = msg;
+          card.appendChild(errEl);
+          if (allowRetry) {
+            delete card.dataset.sending;
+            permBtn.textContent = origLabel;
+            allBtns.forEach((b) => { b.disabled = false; });
+          }
+        };
+
+        try {
+          const resp = await fetch("./api/permission-response", {
+            method: "POST",
+            cache: "no-store",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ request_id: reqId, decision })
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (resp.ok && data.ok) {
+            updatePermissionState(reqId, {
+              status: data.decision || decision,
+              decision: data.decision || decision,
+              persisted_rules: data.persisted_rules || [],
+              ui_error: ""
+            });
+          } else if (resp.status === 404) {
+            updatePermissionState(reqId, {
+              status: "timeout",
+              decision: "deny",
+              reason: "Demande expirée ou déjà traitée.",
+              ui_error: "Demande expirée ou déjà traitée (HTTP 404)."
+            });
+            syncPendingPermissions();
+          } else {
+            const detail = data.error ? ` (${data.error})` : "";
+            showCardError(`Échec de l'envoi : HTTP ${resp.status}${detail}. Réessaie.`, true);
+          }
+        } catch (err) {
+          showCardError("Erreur réseau lors de l'envoi de la décision. Vérifie la connexion et réessaie.", true);
+        }
+      }
+
       messagesInner.addEventListener("click", async (ev) => {
         const permBtn = ev.target.closest(".perm-btn");
         if (permBtn) {
-          const reqId = permBtn.getAttribute("data-req-id") || "";
-          const decision = permBtn.getAttribute("data-decision") || "";
-          const card = permBtn.closest(".perm-card");
-          if (!reqId || !decision || !card) return;
-          card.querySelectorAll(".perm-btn").forEach((b) => { b.disabled = true; });
-          try {
-            const resp = await fetch("./api/permission-response", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ request_id: reqId, decision })
-            });
-            const data = await resp.json().catch(() => ({}));
-            if (resp.ok && data.ok) {
-              updatePermissionState(reqId, {
-                status: data.decision || decision,
-                decision: data.decision || decision,
-                persisted_rules: data.persisted_rules || []
-              });
-            } else {
-              card.querySelectorAll(".perm-btn").forEach((b) => { b.disabled = false; });
-            }
-          } catch (_) {
-            card.querySelectorAll(".perm-btn").forEach((b) => { b.disabled = false; });
-          }
+          await handlePermButtonClick(permBtn);
           return;
         }
 
@@ -1022,31 +1091,46 @@
         }
       });
 
+      pendingDockInner.addEventListener("click", async (ev) => {
+        const permBtn = ev.target.closest(".perm-btn");
+        if (permBtn) {
+          await handlePermButtonClick(permBtn);
+        }
+      });
+
       function updateDocumentTitle() {
-        let hasPending = false;
-        for (const m of currentMessages) {
-          if ((m.permissions || []).some((p) => p.status === "pending")) {
-            hasPending = true;
-            break;
+        let hasPending = orphanPendingPerms.some((p) => p.status === "pending");
+        if (!hasPending) {
+          for (const m of currentMessages) {
+            if ((m.permissions || []).some((p) => p.status === "pending")) {
+              hasPending = true;
+              break;
+            }
           }
         }
         document.title = hasPending ? ("🔔 Autorisation requise — " + BASE_TITLE) : BASE_TITLE;
       }
 
       function updatePermissionState(reqId, patch) {
-        let changed = false;
+        let changedMsg = false;
         for (const m of currentMessages) {
           for (const p of (m.permissions || [])) {
             if (p.request_id === reqId) {
               Object.assign(p, patch);
-              changed = true;
+              changedMsg = true;
             }
           }
         }
-        if (changed) {
-          renderMessages();
-          updateDocumentTitle();
+        let changedOrphan = false;
+        for (const p of orphanPendingPerms) {
+          if (p.request_id === reqId) {
+            Object.assign(p, patch);
+            changedOrphan = true;
+          }
         }
+        if (changedMsg) renderMessages();
+        if (changedOrphan) renderPendingDock();
+        if (changedMsg || changedOrphan) updateDocumentTitle();
       }
 
       function formatPermStatus(p) {
@@ -1059,8 +1143,176 @@
         return "❌ Refusé";
       }
 
+      function createPermCardElement(p) {
+        const pc = document.createElement("div");
+        const isPending = p.status === "pending";
+        const isAllowed = p.status === "allow_once" || p.status === "allow_always";
+        pc.className = "perm-card " + (isPending ? "pending" : (isAllowed ? "allowed" : "denied"));
+        pc.setAttribute("data-req-id", p.request_id || "");
+
+        const head = document.createElement("div");
+        head.className = "perm-head";
+        const titleSpan = document.createElement("span");
+        titleSpan.textContent = (isPending ? "🔐 Autorisation requise : " : "🔐 ") + (p.summary || p.tool_name || "Outil");
+        head.appendChild(titleSpan);
+
+        const badge = document.createElement("span");
+        badge.className = "perm-badge" + (isPending ? " perm-countdown" : "");
+        if (isPending) {
+          const exp = p.expires_at || (Date.now() + Number(p.remaining_seconds ?? p.timeout_seconds ?? 180) * 1000);
+          badge.setAttribute("data-expires-at", String(exp));
+          badge.textContent = Math.max(0, Math.ceil((exp - Date.now()) / 1000)) + " s";
+        } else {
+          badge.textContent = p.tool_name || "outil";
+        }
+        head.appendChild(badge);
+        pc.appendChild(head);
+
+        if (p.detail) {
+          const detPre = document.createElement("pre");
+          detPre.className = "perm-detail";
+          detPre.textContent = p.detail;
+          pc.appendChild(detPre);
+        }
+
+        if (isPending) {
+          const actions = document.createElement("div");
+          actions.className = "perm-actions";
+
+          const bOnce = document.createElement("button");
+          bOnce.type = "button";
+          bOnce.className = "perm-btn allow";
+          bOnce.setAttribute("data-req-id", p.request_id);
+          bOnce.setAttribute("data-decision", "allow_once");
+          bOnce.textContent = "✅ Autoriser une fois";
+          actions.appendChild(bOnce);
+
+          if (p.allow_always_supported && (p.suggested_rules || []).length) {
+            const bAlways = document.createElement("button");
+            bAlways.type = "button";
+            bAlways.className = "perm-btn always";
+            bAlways.setAttribute("data-req-id", p.request_id);
+            bAlways.setAttribute("data-decision", "allow_always");
+            bAlways.textContent = `🔁 Toujours autoriser (${p.suggested_rules.join(", ")})`;
+            actions.appendChild(bAlways);
+          }
+
+          const bDeny = document.createElement("button");
+          bDeny.type = "button";
+          bDeny.className = "perm-btn deny";
+          bDeny.setAttribute("data-req-id", p.request_id);
+          bDeny.setAttribute("data-decision", "deny");
+          bDeny.textContent = "❌ Refuser";
+          actions.appendChild(bDeny);
+
+          pc.appendChild(actions);
+        } else {
+          const stDiv = document.createElement("div");
+          stDiv.className = "perm-status";
+          stDiv.textContent = formatPermStatus(p);
+          pc.appendChild(stDiv);
+        }
+
+        if (p.ui_error) {
+          const errDiv = document.createElement("div");
+          errDiv.className = "perm-error";
+          errDiv.textContent = p.ui_error;
+          pc.appendChild(errDiv);
+        }
+        return pc;
+      }
+
+      function renderPendingDock() {
+        const activeOrphans = orphanPendingPerms.filter((p) => p.status === "pending");
+        pendingDockInner.innerHTML = "";
+        if (!activeOrphans.length) {
+          pendingDock.classList.add("hidden");
+          return;
+        }
+        pendingDock.classList.remove("hidden");
+        for (const p of activeOrphans) {
+          pendingDockInner.appendChild(createPermCardElement(p));
+        }
+      }
+
+      /* Resynchronisation multi-cartes des permissions en attente (iOS visibilitychange / focus / SSE) */
+      async function syncPendingPermissions() {
+        try {
+          const qsParam = currentSessionId ? ("?session_id=" + encodeURIComponent(currentSessionId)) : "";
+          const resp = await fetch("./api/permissions/pending" + qsParam, { cache: "no-store" });
+          if (!resp.ok) return;
+          const data = await resp.json().catch(() => ({}));
+          const serverPending = Array.isArray(data.pending) ? data.pending : [];
+          const serverIds = new Set(serverPending.map((x) => x.request_id));
+
+          // Trouver la bulle assistante active si un tour est en cours
+          let activeAst = null;
+          for (let i = currentMessages.length - 1; i >= 0; i--) {
+            if (currentMessages[i].role === "assistant" && currentMessages[i]._streaming) {
+              activeAst = currentMessages[i];
+              break;
+            }
+          }
+
+          let needRenderMsgs = false;
+          for (const item of serverPending) {
+            const remSec = Number(item.remaining_seconds ?? item.timeout_seconds ?? 180);
+            const expiresAt = Date.now() + Math.max(0, remSec) * 1000;
+
+            let existing = null;
+            for (const m of currentMessages) {
+              const found = (m.permissions || []).find((p) => p.request_id === item.request_id);
+              if (found) {
+                existing = found;
+                break;
+              }
+            }
+            if (existing) {
+              existing.expires_at = expiresAt;
+              continue;
+            }
+
+            if (activeAst) {
+              activeAst.permissions = activeAst.permissions || [];
+              activeAst.permissions.push({
+                ...item,
+                status: "pending",
+                expires_at: expiresAt
+              });
+              needRenderMsgs = true;
+            } else {
+              const exOrphan = orphanPendingPerms.find((p) => p.request_id === item.request_id);
+              if (exOrphan) {
+                exOrphan.expires_at = expiresAt;
+              } else {
+                orphanPendingPerms.push({
+                  ...item,
+                  status: "pending",
+                  expires_at: expiresAt
+                });
+              }
+            }
+          }
+
+          // Nettoyer les cartes orphelines qui ne sont plus en attente côté serveur
+          orphanPendingPerms = orphanPendingPerms.filter((p) => p.status === "pending" && serverIds.has(p.request_id));
+
+          if (needRenderMsgs) renderMessages();
+          renderPendingDock();
+          updateDocumentTitle();
+        } catch (_) {}
+      }
+
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") {
+          syncPendingPermissions();
+        }
+      });
+      window.addEventListener("focus", () => { syncPendingPermissions(); });
+      window.addEventListener("online", () => { syncPendingPermissions(); });
+
       setInterval(() => {
-        const nodes = messagesInner.querySelectorAll(".perm-countdown[data-expires-at]");
+        const nodes = document.querySelectorAll(".perm-countdown[data-expires-at]");
         const now = Date.now();
         nodes.forEach((el) => {
           const exp = Number(el.getAttribute("data-expires-at") || "0");
@@ -1134,74 +1386,7 @@
 
             if (msg.permissions && msg.permissions.length) {
               for (const p of msg.permissions) {
-                const pc = document.createElement("div");
-                const isPending = p.status === "pending";
-                const isAllowed = p.status === "allow_once" || p.status === "allow_always";
-                pc.className = "perm-card " + (isPending ? "pending" : (isAllowed ? "allowed" : "denied"));
-
-                const head = document.createElement("div");
-                head.className = "perm-head";
-                const titleSpan = document.createElement("span");
-                titleSpan.textContent = (isPending ? "🔐 Autorisation requise : " : "🔐 ") + (p.summary || p.tool_name || "Outil");
-                head.appendChild(titleSpan);
-
-                const badge = document.createElement("span");
-                badge.className = "perm-badge" + (isPending ? " perm-countdown" : "");
-                if (isPending) {
-                  const exp = p.expires_at || (Date.now() + Number(p.timeout_seconds || 180) * 1000);
-                  badge.setAttribute("data-expires-at", String(exp));
-                  badge.textContent = Math.max(0, Math.ceil((exp - Date.now()) / 1000)) + " s";
-                } else {
-                  badge.textContent = p.tool_name || "outil";
-                }
-                head.appendChild(badge);
-                pc.appendChild(head);
-
-                if (p.detail) {
-                  const detPre = document.createElement("pre");
-                  detPre.className = "perm-detail";
-                  detPre.textContent = p.detail;
-                  pc.appendChild(detPre);
-                }
-
-                if (isPending) {
-                  const actions = document.createElement("div");
-                  actions.className = "perm-actions";
-
-                  const bOnce = document.createElement("button");
-                  bOnce.type = "button";
-                  bOnce.className = "perm-btn allow";
-                  bOnce.setAttribute("data-req-id", p.request_id);
-                  bOnce.setAttribute("data-decision", "allow_once");
-                  bOnce.textContent = "✅ Autoriser une fois";
-                  actions.appendChild(bOnce);
-
-                  if (p.allow_always_supported && (p.suggested_rules || []).length) {
-                    const bAlways = document.createElement("button");
-                    bAlways.type = "button";
-                    bAlways.className = "perm-btn always";
-                    bAlways.setAttribute("data-req-id", p.request_id);
-                    bAlways.setAttribute("data-decision", "allow_always");
-                    bAlways.textContent = `🔁 Toujours autoriser (${p.suggested_rules.join(", ")})`;
-                    actions.appendChild(bAlways);
-                  }
-
-                  const bDeny = document.createElement("button");
-                  bDeny.type = "button";
-                  bDeny.className = "perm-btn deny";
-                  bDeny.setAttribute("data-req-id", p.request_id);
-                  bDeny.setAttribute("data-decision", "deny");
-                  bDeny.textContent = "❌ Refuser";
-                  actions.appendChild(bDeny);
-
-                  pc.appendChild(actions);
-                } else {
-                  const stDiv = document.createElement("div");
-                  stDiv.className = "perm-status";
-                  stDiv.textContent = formatPermStatus(p);
-                  pc.appendChild(stDiv);
-                }
-                bubble.appendChild(pc);
+                bubble.appendChild(createPermCardElement(p));
               }
             }
 
@@ -1241,17 +1426,19 @@
       /* ---------------- API & Sessions ---------------- */
       async function loadInfo() {
         try {
-          const r = await fetch("./api/info");
+          const r = await fetch("./api/info", { cache: "no-store" });
           const d = await r.json();
+          const uiVer = d.webui_version ? ("v" + d.webui_version) : WEBUI_VERSION;
+          if (badgeUiVer) badgeUiVer.textContent = uiVer;
           badgeVer.textContent = "agy " + (d.agy_version || "ok");
           const hasHa = (d.mcp_servers || []).includes("homeassistant");
           badgeMcp.textContent = hasHa ? "MCP HA ✓" : "MCP HA ?";
           badgeMcp.classList.toggle("ok", hasHa);
           const pl = (d.plugins || []).map((p) => p.name).join(", ") || "aucun";
-          sidebarInfo.textContent = `Workspace : ${d.workspace}\nMCP : ${(d.mcp_servers || []).join(", ") || "aucun"}\nPlugins : ${pl}`;
+          sidebarInfo.textContent = `WebUI : ${uiVer}\nWorkspace : ${d.workspace}\nMCP : ${(d.mcp_servers || []).join(", ") || "aucun"}\nPlugins : ${pl}`;
           sidebarInfo.style.whiteSpace = "pre-line";
         } catch (_) {
-          sidebarInfo.textContent = "Informations indisponibles.";
+          sidebarInfo.textContent = `WebUI : ${WEBUI_VERSION}\nInformations indisponibles.`;
         }
       }
 
@@ -1327,6 +1514,7 @@
         switchTab("chat");
         renderMessages();
         refreshSessions();
+        syncPendingPermissions();
         if (window.innerWidth <= 820) toggleSidebar(false);
       }
 
@@ -1384,6 +1572,7 @@
           const reader = resp.body.getReader();
           const decoder = new TextDecoder("utf-8");
           let buffer = "";
+          let receivedDone = false;
 
           while (true) {
             const { value, done } = await reader.read();
@@ -1407,6 +1596,7 @@
               if (evName === "session" && payload.session_id) {
                 currentSessionId = payload.session_id;
                 refreshSessions();
+                syncPendingPermissions();
               } else if (evName === "delta" && payload.text) {
                 astMsg.text += payload.text;
                 renderMessages();
@@ -1416,11 +1606,16 @@
                 else astMsg.tools.push(payload);
                 renderMessages();
               } else if (evName === "permission_request") {
-                astMsg.permissions.push({
-                  ...payload,
-                  status: "pending",
-                  expires_at: Date.now() + Number(payload.timeout_seconds || 180) * 1000
-                });
+                // Déduplication par request_id en cas de resynchronisation concurrente
+                const exists = astMsg.permissions.some((p) => p.request_id === payload.request_id);
+                if (!exists) {
+                  const remSec = Number(payload.remaining_seconds ?? payload.timeout_seconds ?? 180);
+                  astMsg.permissions.push({
+                    ...payload,
+                    status: "pending",
+                    expires_at: Date.now() + Math.max(0, remSec) * 1000
+                  });
+                }
                 renderMessages();
                 updateDocumentTitle();
               } else if (evName === "permission_resolved") {
@@ -1430,7 +1625,13 @@
                   reason: payload.reason || "",
                   persisted_rules: payload.persisted_rules || []
                 });
+              } else if (evName === "error") {
+                astMsg.error = payload.auth_required
+                  ? "Authentification Google requise : ouvre l'onglet Terminal pour te connecter."
+                  : (payload.error || "Erreur interne lors de l'exécution d'Antigravity.");
+                renderMessages();
               } else if (evName === "done") {
+                receivedDone = true;
                 if (payload.response && !astMsg.text) astMsg.text = payload.response;
                 if (payload.error) astMsg.error = payload.error;
                 if (payload.auth_required) {
@@ -1444,13 +1645,22 @@
               }
             }
           }
+
+          if (!receivedDone && !astMsg.error) {
+            astMsg.error = "Flux SSE interrompu avant la fin de la réponse (connexion coupée ou processus agy arrêté).";
+          }
+          if (!receivedDone) {
+            syncPendingPermissions();
+          }
         } catch (err) {
           astMsg.error = "Connexion interrompue : " + String(err);
+          syncPendingPermissions();
         } finally {
           astMsg._streaming = false;
           setStreamingUI(false);
           renderMessages();
           refreshSessions();
+          updateDocumentTitle();
         }
       }
 
@@ -1485,6 +1695,7 @@
       loadInfo();
       loadModels();
       refreshSessions();
+      syncPendingPermissions();
     })();
   </script>
 </body>
