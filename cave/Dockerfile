@@ -4,7 +4,7 @@
 # Base Python 3.12 Debian slim épinglée (jamais `:latest`) pour disposer du
 # wheel Pillow sans compilation C et garantir la reproductibilité des builds.
 # ==============================================================================
-FROM python:3.12.8-slim-bookworm
+FROM python:3.15.2-slim-bookworm
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     tini \
