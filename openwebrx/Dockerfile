@@ -5,7 +5,7 @@
 # ne tire jamais une version non testée.
 # Référence : https://hub.docker.com/r/slechev/openwebrxplus/tags
 # ==============================================================================
-FROM slechev/openwebrxplus:1.2.133
+FROM slechev/openwebrxplus:1.2.134
 
 ENV TZ=Europe/Paris
 
