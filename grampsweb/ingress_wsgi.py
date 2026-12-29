@@ -8,8 +8,16 @@ Fonctionnement :
   - Sans préfixe valide : transmission directe sans modification ni surcoût
     (accès direct sur `/` strictement inchangé).
   - Avec préfixe valide (`/api/hassio_ingress/<token>`) :
+      * sur les requêtes susceptibles de renvoyer `index.html` (routes SPA hors
+        `/api/` et hors extensions statiques connues), suppression pré-requête
+        de `Accept-Encoding`, `If-None-Match` et `If-Modified-Since` afin que
+        `Flask-Compress` renvoie un HTML UTF-8 non compressé (évite la
+        corruption Brotli/`zstd` et les réponses `304` vides), tout en
+        conservant la compression Brotli et le cache sur `.js`, `.css`, images
+        et `/api/*` ;
       * réécriture des redirections HTTP `Location: /...` ;
-      * décompression gzip éventuelle des réponses `text/html` ;
+      * décompression sécurisée `gzip`/`br`/`deflate` si un encodage est
+        malgré tout présent (et repli sans corruption si encodage inconnu) ;
       * mise à jour de `<base href="{prefix}/">` ;
       * désactivation de l'enregistrement du Service Worker sous Ingress ;
       * injection d'un shim JavaScript préfixant `fetch`, `XMLHttpRequest`,
@@ -21,7 +29,9 @@ from __future__ import annotations
 
 import gzip
 import json
+import os
 import re
+import zlib
 from typing import Callable, Iterable
 
 # IP TCP du proxy HA Supervisor Ingress + loopback pour tests locaux internes.
@@ -37,6 +47,34 @@ SW_SCRIPT_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Extensions de fichiers statiques non-HTML pouvant garder Brotli/cache sous Ingress.
+STATIC_NON_HTML_EXTS = frozenset(
+    {
+        ".js",
+        ".mjs",
+        ".css",
+        ".json",
+        ".map",
+        ".wasm",
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".gif",
+        ".webp",
+        ".svg",
+        ".ico",
+        ".woff",
+        ".woff2",
+        ".ttf",
+        ".otf",
+        ".zip",
+        ".pdf",
+        ".mp3",
+        ".mp4",
+        ".webm",
+    }
+)
+
 
 def _extract_valid_prefix(environ: dict) -> str | None:
     """Retourne le préfixe Ingress normalisé si la source est approuvée, sinon None."""
@@ -50,6 +88,36 @@ def _extract_valid_prefix(environ: dict) -> str | None:
     if ".." in raw or "//" in raw or not VALID_PREFIX_RE.fullmatch(raw):
         return None
     return raw
+
+
+def _should_force_plain_html(environ: dict) -> bool:
+    """Détermine si la requête peut renvoyer la coquille SPA `index.html`."""
+    path_info = str(environ.get("PATH_INFO", "") or "/")
+    if path_info.startswith("/api/"):
+        return False
+    ext = os.path.splitext(path_info)[1].lower()
+    return ext not in STATIC_NON_HTML_EXTS
+
+
+def _decompress_body(raw_body: bytes, content_encoding: str) -> bytes | None:
+    """Décompresse `gzip`, `br` ou `deflate`. Retourne `None` si encodage inconnu ou erreur."""
+    enc = content_encoding.strip().lower()
+    if not enc or enc == "identity":
+        return raw_body
+    if not raw_body:
+        return raw_body
+    try:
+        if enc == "gzip":
+            return gzip.decompress(raw_body)
+        if enc == "br":
+            import brotli
+
+            return brotli.decompress(raw_body)
+        if enc == "deflate":
+            return zlib.decompress(raw_body)
+    except Exception:
+        return None
+    return None
 
 
 def _rewrite_location(value: str, prefix: str) -> str:
@@ -205,16 +273,25 @@ class IngressMiddleware:
         if not prefix:
             return self._app(environ, start_response)
 
+        # Sur les routes susceptibles de servir index.html, on demande un corps non
+        # compressé et sans validation conditionnelle afin de réécrire le HTML sainement.
+        if _should_force_plain_html(environ):
+            environ = dict(environ)
+            environ.pop("HTTP_ACCEPT_ENCODING", None)
+            environ.pop("HTTP_IF_NONE_MATCH", None)
+            environ.pop("HTTP_IF_MODIFIED_SINCE", None)
+
+        is_head = str(environ.get("REQUEST_METHOD", "")).upper() == "HEAD"
         captured_status: str = "200 OK"
         captured_headers: list[tuple[str, str]] = []
         captured_exc_info = None
-        is_html = False
-        is_gzip = False
+        should_rewrite_html = False
+        content_encoding = ""
         direct_writer: Callable | None = None
 
         def _intercept_start_response(status, response_headers, exc_info=None):
             nonlocal captured_status, captured_headers, captured_exc_info
-            nonlocal is_html, is_gzip, direct_writer
+            nonlocal should_rewrite_html, content_encoding, direct_writer
 
             captured_status = status
             captured_exc_info = exc_info
@@ -234,10 +311,11 @@ class IngressMiddleware:
 
             captured_headers = rewritten
             is_html = content_type.startswith("text/html")
-            is_gzip = "gzip" in content_encoding
+            is_empty_status = status.startswith(("204 ", "304 "))
+            should_rewrite_html = is_html and not is_empty_status and not is_head
 
-            if not is_html:
-                # Pas de buffering pour les assets, JSON, médias ou exports volumineux.
+            if not should_rewrite_html:
+                # Pas de buffering pour les assets, JSON, médias, HEAD ou 204/304.
                 direct_writer = start_response(status, rewritten, exc_info)
                 return direct_writer
 
@@ -246,7 +324,7 @@ class IngressMiddleware:
             return chunks.append
 
         result = self._app(environ, _intercept_start_response)
-        if not is_html:
+        if not should_rewrite_html:
             return result
 
         try:
@@ -256,18 +334,25 @@ class IngressMiddleware:
             if callable(close):
                 close()
 
-        if is_gzip and raw_body:
-            try:
-                raw_body = gzip.decompress(raw_body)
-            except OSError:
-                pass
+        decoded_body = _decompress_body(raw_body, content_encoding)
+        if decoded_body is None:
+            # Garde-fou anti-corruption : si un encodage inconnu (ex. zstd sans décodeur)
+            # ou une erreur survient, on restitue la réponse d'origine intacte.
+            start_response(captured_status, captured_headers, captured_exc_info)
+            return [raw_body]
 
-        body = _rewrite_html(raw_body, prefix)
+        body = _rewrite_html(decoded_body, prefix)
 
         final_headers: list[tuple[str, str]] = []
         for k, v in captured_headers:
             kl = k.lower()
-            if kl in ("content-length", "content-encoding", "etag", "cache-control"):
+            if kl in (
+                "content-length",
+                "content-encoding",
+                "etag",
+                "last-modified",
+                "cache-control",
+            ):
                 continue
             final_headers.append((k, v))
         final_headers.append(("Cache-Control", "no-cache, no-store"))
@@ -285,8 +370,6 @@ def create_ingress_app():
 
 
 if __name__ != "__main__":
-    import os
-
     # Permet d'importer `IngressMiddleware` dans des tests unitaires sans initialiser Gramps Web.
     if os.environ.get("GRAMPSWEB_SKIP_WSGI_INIT") != "1":
         app = create_ingress_app()

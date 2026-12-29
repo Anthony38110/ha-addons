@@ -9,7 +9,9 @@ Sous HA Ingress (`/api/hassio_ingress/<token>/`), le shim injecté par
 `ingress_wsgi.py` fournit `window.__HA_INGRESS_PREFIX__`, `window.__haStrip` et
 `window.__haPrefix`, ce qui permet :
   - au routeur SPA d'interpréter `location.pathname` sans le préfixe Ingress ;
-  - aux redirections login / first-run / OIDC de revenir à la racine Ingress ;
+  - aux redirections login / first-run / OIDC / settings de rester sous Ingress ;
+  - au téléchargement de médias (`window.location.assign`) d'être préfixé ;
+  - aux liens statiques de templates Lit de suivre `<base href>` ;
   - à MapLibre `transformRequest` de préfixer et d'authentifier les tuiles `/api/media/`.
 """
 
@@ -29,6 +31,16 @@ DOC_LOC_NEW = 'document.location.href=(window.__HA_INGRESS_PREFIX__||"")+"/"'
 WIN_LOC_OLD = 'window.location.href="/"'
 WIN_LOC_NEW = 'window.location.href=(window.__HA_INGRESS_PREFIX__||"")+"/"'
 
+WIN_LOC_SETTINGS_OLD = 'window.location.href="/settings/user"'
+WIN_LOC_SETTINGS_NEW = (
+    'window.location.href=(window.__HA_INGRESS_PREFIX__||"")+"/settings/user"'
+)
+
+WIN_LOC_ASSIGN_OLD = "window.location.assign(Fn(this._data.handle,!0))"
+WIN_LOC_ASSIGN_NEW = (
+    "window.location.assign((window.__haPrefix||((u)=>u))(Fn(this._data.handle,!0)))"
+)
+
 MAPLIBRE_OLD = (
     'if(("Image"===t||"Tile"===t)&&i.pathname.startsWith("/api/media/"))'
     '{const e=localStorage.getItem("access_token")||i.searchParams.get("jwt");'
@@ -44,6 +56,18 @@ MAPLIBRE_NEW = (
     'if(window.__haPrefix){i.pathname=window.__haPrefix(i.pathname)}'
     'const t=e?{Authorization:`Bearer ${e}`}:{};'
     'return{url:i.toString(),headers:t}}'
+)
+
+# Liens internes statiques dans les templates Lit -> relatifs à `<base href="...">`.
+STATIC_HREF_REPLACEMENTS = (
+    ('href_root', 'href="/"', 'href="./"'),
+    ('href_blog', 'href="/blog"', 'href="./blog"'),
+    ('href_import', 'href="/import"', 'href="./import"'),
+    ('href_new_blog_post', 'href="/new_blog_post"', 'href="./new_blog_post"'),
+    ('href_new_family', 'href="/new_family"', 'href="./new_family"'),
+    ('href_new_person', 'href="/new_person"', 'href="./new_person"'),
+    ('href_notifications', 'href="/notifications"', 'href="./notifications"'),
+    ('href_search', 'href="/search"', 'href="./search"'),
 )
 
 
@@ -79,7 +103,10 @@ def main() -> None:
         ("router_loadPage", ROUTER_OLD, ROUTER_NEW),
         ("document_location_root", DOC_LOC_OLD, DOC_LOC_NEW),
         ("window_location_root", WIN_LOC_OLD, WIN_LOC_NEW),
+        ("window_location_settings", WIN_LOC_SETTINGS_OLD, WIN_LOC_SETTINGS_NEW),
+        ("window_location_assign", WIN_LOC_ASSIGN_OLD, WIN_LOC_ASSIGN_NEW),
         ("maplibre_transformRequest", MAPLIBRE_OLD, MAPLIBRE_NEW),
+        *STATIC_HREF_REPLACEMENTS,
     ):
         content, count = replace_required(content, old, new, label)
         stats.append(f"{label}={count}")

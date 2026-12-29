@@ -15,7 +15,7 @@
 
 name: "Gramps Web (Généalogie)"
 description: "Serveur généalogique auto-hébergé Gramps Web (arbre familial, archives, actes, cartes et synchronisation Gramps Desktop) avec accès HA Ingress."
-version: "1.1.0"
+version: "1.1.1"
 slug: "grampsweb"
 image: "ghcr.io/anthony38110/ha-addon-{arch}-grampsweb"
 init: false
