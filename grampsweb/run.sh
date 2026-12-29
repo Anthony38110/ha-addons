@@ -1,12 +1,13 @@
 #!/bin/sh
 # ==============================================================================
-# Script de démarrage de l'add-on local Gramps Web (HA OS)
+# Script de démarrage de l'add-on Home Assistant Gramps Web (HA OS)
 # ==============================================================================
 # - Lit la configuration Supervisor depuis /data/options.json via Python (inclus
 #   dans l'image, aucune dépendance supplémentaire).
 # - Centralise 100 % des données persistantes sous /data/ pour les sauvegardes HA.
 # - Génère une clé secrète Flask persistante au premier lancement (jamais loggée).
-# - Démarre Gramps Web avec un nombre de workers Gunicorn maîtrisé pour N100.
+# - Démarre Gramps Web derrière le middleware WSGI HA Ingress (`ingress_wsgi:app`)
+#   avec un nombre de workers Gunicorn maîtrisé.
 # ==============================================================================
 set -eu
 
@@ -104,13 +105,14 @@ export GUNICORN_NUM_WORKERS
 export GUNICORN_TIMEOUT
 export TZ="Europe/Paris"
 
-echo "[Gramps Web HA Add-on] Démarrage arbre='${GRAMPSWEB_TREE}' workers=${GUNICORN_NUM_WORKERS} timeout=${GUNICORN_TIMEOUT}s registration_disabled=${GRAMPSWEB_REGISTRATION_DISABLED}"
+echo "[Gramps Web HA Add-on] Démarrage arbre='${GRAMPSWEB_TREE}' workers=${GUNICORN_NUM_WORKERS} timeout=${GUNICORN_TIMEOUT}s registration_disabled=${GRAMPSWEB_REGISTRATION_DISABLED} ingress=true"
 
 # /docker-entrypoint.sh exécute les migrations DB utilisateurs puis lance la commande passée en argument
 exec /docker-entrypoint.sh gunicorn \
   -w "${GUNICORN_NUM_WORKERS}" \
   -b 0.0.0.0:5000 \
-  gramps_webapi.wsgi:app \
+  --pythonpath /app \
+  ingress_wsgi:app \
   --timeout "${GUNICORN_TIMEOUT}" \
   --limit-request-line 8190 \
   --preload

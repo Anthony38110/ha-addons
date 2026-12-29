@@ -1,22 +1,21 @@
 # ==============================================================================
-# Add-on local Home Assistant : Gramps Web (Généalogie Familiale)
+# Add-on Home Assistant : Gramps Web (Généalogie Familiale)
 # ==============================================================================
-# Architecture 100 % locale et durcie (modèle Tuwunel / Cave à Vin) :
+# Architecture 100 % locale et durcie :
 #   - Aucun port publié sur le LAN (bloc `ports:` volontairement omis).
-#   - Joignable uniquement en interne sur le réseau Docker Supervisor :
-#     http://local-grampsweb:5000
-#   - Exposition HTTPS distante via le tunnel Cloudflare `homeassistant`
-#     (https://gramps.example.org) + géo-blocage WAF France.
+#   - Accès direct dans Home Assistant via HA Ingress (port interne 5000),
+#     protégé par l'authentification HA (compatible en parallèle d'un reverse
+#     proxy externe sur `/` grâce au middleware WSGI `ingress_wsgi.py`).
 #   - Persistance intégrale sous `/data` (base SQLite Gramps, médias,
 #     utilisateurs, index de recherche, vignettes, secret Flask) afin d'être
 #     incluse automatiquement dans les sauvegardes chiffrées HA + Google Drive.
-#   - Profil sobre RAM/CPU adapté à l'Intel N100 (2 workers Gunicorn,
+#   - Profil sobre RAM/CPU adapté aux mini-PC (2 workers Gunicorn,
 #     télémétrie désactivée, pas d'IA/Celery lourd par défaut).
 # ==============================================================================
 
 name: "Gramps Web (Généalogie)"
-description: "Serveur généalogique auto-hébergé Gramps Web (arbre familial, archives, actes, cartes et synchronisation Gramps Desktop)."
-version: "1.0.0"
+description: "Serveur généalogique auto-hébergé Gramps Web (arbre familial, archives, actes, cartes et synchronisation Gramps Desktop) avec accès HA Ingress."
+version: "1.1.0"
 slug: "grampsweb"
 image: "ghcr.io/anthony38110/ha-addon-{arch}-grampsweb"
 init: false
@@ -24,6 +23,14 @@ arch:
   - amd64
 startup: services
 boot: auto
+
+# Accès direct dans Home Assistant via Ingress (compatible en parallèle d'un reverse proxy sur `/`)
+ingress: true
+ingress_port: 5000
+ingress_stream: true
+panel_icon: "mdi:family-tree"
+panel_title: "Généalogie"
+panel_admin: false
 
 options:
   # Nom affiché de l'arbre unique géré par l'instance (ou "*" pour multi-arbres)
@@ -36,7 +43,7 @@ options:
   gunicorn_timeout: 180
   # Désactive l'inscription libre sur Internet (l'administrateur invite la famille)
   disable_registration: true
-  # Nombre de proxys inverses de confiance (Cloudflare + Cloudflared = 2)
+  # Nombre de proxys inverses de confiance (reverse proxy + tunnel = 2)
   proxy_fix_x_for: 2
 
 schema:

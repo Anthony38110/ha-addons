@@ -1,5 +1,5 @@
 # ==============================================================================
-# Image Docker de l'add-on local Gramps Web (Généalogie)
+# Image Docker de l'add-on Home Assistant Gramps Web (Généalogie)
 # ==============================================================================
 # Version épinglée volontairement (`26.11.3`, jamais `:latest`) pour garantir
 # la reproductibilité des builds lors des redémarrages ou restaurations HA OS.
@@ -7,6 +7,13 @@
 # puis incrémenter le tag ci-dessous et la version dans `config.yaml`.
 # ==============================================================================
 FROM ghcr.io/gramps-project/grampsweb:26.11.3
+
+# Adaptation minimale du bundle SPA et middleware WSGI pour HA Ingress
+# (100 % transparent en accès direct sur `/` sans en-tête `X-Ingress-Path`).
+COPY patch_ingress.py /usr/local/bin/patch_ingress.py
+COPY ingress_wsgi.py /app/ingress_wsgi.py
+RUN python3 /usr/local/bin/patch_ingress.py /app/static \
+    && rm -f /usr/local/bin/patch_ingress.py
 
 # Script d'amorçage qui lit /data/options.json et redirige toute la persistance
 # (base Gramps, médias, users, index, caches, secret) vers /data/.
